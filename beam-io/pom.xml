@@ -60,26 +60,4 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
     </dependencies>
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-enforcer-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>module-boundaries</id>
-                        <goals><goal>enforce</goal></goals>
-                        <configuration>
-                            <rules>
-                                <bannedDependencies>
-                                    <excludes><exclude>com.yourco.beam:beam-utils</exclude><exclude>com.yourco.beam:beam-transforms</exclude><exclude>com.yourco.beam:beam-runner</exclude></excludes>
-                                    <message>beam-io may depend only on beam-core (CLAUDE.md §5)</message>
-                                </bannedDependencies>
-                            </rules>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

@@ -96,7 +96,7 @@ public final class MaskPiiTransform implements BeamTransform {
                 try {
                     Schema schema = row.getSchema();
                     Row.Builder builder = Row.withSchema(schema);
-
+    
                     for (Schema.Field field : schema.getFields()) {
                         Object value = row.getValue(field.getName());
                         if (piiFields.contains(field.getName()) && value != null) {
@@ -106,7 +106,7 @@ public final class MaskPiiTransform implements BeamTransform {
                             builder.addValue(value);
                         }
                     }
-
+    
                     out.get(SUCCESS_TAG).output(builder.build());
                 } catch (Exception e) {
                     out.get(DEAD_LETTER_TAG).output(FailedRecord.of(row, e, 1));

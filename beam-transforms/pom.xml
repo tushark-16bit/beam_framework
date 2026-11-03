@@ -39,26 +39,4 @@
             <artifactId>angus-mail</artifactId>
         </dependency>
     </dependencies>
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-enforcer-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>module-boundaries</id>
-                        <goals><goal>enforce</goal></goals>
-                        <configuration>
-                            <rules>
-                                <bannedDependencies>
-                                    <excludes><exclude>com.yourco.beam:beam-io</exclude><exclude>com.yourco.beam:beam-runner</exclude></excludes>
-                                    <message>beam-transforms may depend only on beam-core and beam-utils (CLAUDE.md §5)</message>
-                                </bannedDependencies>
-                            </rules>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

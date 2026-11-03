@@ -73,7 +73,7 @@ public final class FilterNullsTransform implements BeamTransform {
             try {
                 boolean hasNull = row.getSchema().getFields().stream()
                         .anyMatch(field -> row.getValue(field.getName()) == null);
-
+    
                 if (hasNull) {
                     nullRowsDropped.inc();
                     // Route to DLQ so dropped rows are auditable and replayable

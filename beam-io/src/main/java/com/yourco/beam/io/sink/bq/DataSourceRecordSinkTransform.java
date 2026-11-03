@@ -20,6 +20,7 @@ import org.apache.beam.sdk.values.PCollectionTuple;
 import org.apache.beam.sdk.values.Row;
 import org.apache.beam.sdk.values.TupleTag;
 import org.apache.beam.sdk.values.TupleTagList;
+import org.apache.beam.sdk.values.TypeDescriptor;
 import org.apache.beam.sdk.values.TypeDescriptors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -209,7 +210,7 @@ public final class DataSourceRecordSinkTransform extends PTransform<PCollection<
                 org.apache.beam.sdk.options.PipelineOptions pipelineOptions) {
             com.yourco.beam.context.WorkerLogging.open(pipelineOptions);
             try {
-
+    
                 // Materialize all JSON strings — required to paginate. Pull out the FILE-source
                 // header legend (if any) rather than treating it as one more data row.
                 List<String> allJsonRows = new ArrayList<>();
@@ -228,14 +229,14 @@ public final class DataSourceRecordSinkTransform extends PTransform<PCollection<
                         allJsonRows.add(json);
                     }
                 }
-
+    
                 long totalRows = allJsonRows.size();
                 int  pageNo    = 1;
-
+    
                 for (int start = 0; start < allJsonRows.size(); start += pageSize) {
                     int end = Math.min(start + pageSize, allJsonRows.size());
                     List<String> pageSlice = allJsonRows.subList(start, end);
-
+    
                     // A FILE source with a header row builds {"Data":[...],"DataHeaders":[...]} — the
                     // legend is appended to EVERY page so each page is independently self-describing.
                     // Everything else (BQ/API, headerless FILE) keeps the original flat [{...},...]
@@ -243,7 +244,7 @@ public final class DataSourceRecordSinkTransform extends PTransform<PCollection<
                     String pageJson = headerLegendContent != null
                         ? FileHeaderLegend.buildPage(pageSlice, headerLegendContent)
                         : "[" + String.join(",", pageSlice) + "]";
-
+    
                     out.get(PAGES_TAG).output(new TableRow()
                         .set("rec_id",         UUID.randomUUID().toString())
                         .set("da_id",          daId.get())
@@ -251,10 +252,10 @@ public final class DataSourceRecordSinkTransform extends PTransform<PCollection<
                         .set("row_da_json_tx", pageJson)
                         .set("load_dt",        loadDt)
                         .set("lst_updt_ts",    lstUpdtTs));
-
+    
                     pageNo++;
                 }
-
+    
                 // Emit total source row count exactly once (one element, not one per page).
                 // Excludes the header legend — it isn't a source row.
                 out.get(TOTAL_ROWS_TAG).output(totalRows);
