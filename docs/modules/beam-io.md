@@ -139,7 +139,7 @@ io/records/
                                       best-effort there). For the data_transform_query replace of THIS run's
                                       just-streamed rows, beam-runner's PostDownloadFinalizeTransform does NOT
                                       use this method — it runs DELETE+INSERT as a single atomic BigQuery
-                                      multi-statement transaction instead (see beam-runner/README.md), since
+                                      multi-statement transaction instead (see docs/modules/beam-runner.md), since
                                       those rows can still be in BigQuery's streaming buffer (DML-ineligible
                                       even though already SELECT-visible) and two separate unverified
                                       statements could leave a partial delete, or a successful delete with a
@@ -185,7 +185,7 @@ io/config/
     (config JSON is read with BigQuerySourceConfigRepository.CONFIG_JSON, which tolerates raw line breaks/tabs inside strings — pasted multi-line SQL; test: ConfigJsonLeniencyTest)
     BigQueryReportRepository       — reads report config nested JSON from parameter_store for REPORT_PROCESSING; each datasources[] entry may carry lookback_from/lookback_to (ints, 0 or negative; both or neither — invalid combinations fail the config load; tests: ReportDatasourceLookbackTest)
                                      AND PIPELINE (same lookup, same ReportConfig — PIPELINE has no config of its
-                                     own; see beam-runner/README.md's PipelineSequenceFactory section).
+                                     own; see docs/modules/beam-runner.md's PipelineSequenceFactory section).
                                      Key: (parameter_group_name=parentId, parameter_data_source=reportSubprocess,
                                      parameter_name=reportName). Parses parameters_val_json into ReportConfig.
                                      Includes datasources, preprocessing, transforms, outputs, email arrays,
@@ -416,7 +416,7 @@ io/util/FileHeaderLegendTest.java      — wrapLegend/unwrapLegend round-trip, i
                                           shape, dataArrayExpr's SQL fragment text.
 ```
 
-Run with `mvn -pl beam-io -am test`. This is the starting point, not full coverage — the rest of
+Run with `mvn test`. This is the starting point, not full coverage — the rest of
 `beam-io` (BigQuery/GCS-backed adapters) has none yet and would need Mockito (already a
 `dependencyManagement` entry in the root `pom.xml`, unused until now).
 

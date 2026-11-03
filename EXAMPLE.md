@@ -349,7 +349,7 @@ runs the BQ transform, and exports to GCS. Useful for smoke-testing the
 parameter-store setup without needing the runtime tables.
 
 ```bash
-mvn -pl beam-runner exec:java \
+mvn exec:java \
   -Dexec.mainClass=com.yourco.beam.runner.example.ExampleWorkflow \
   -Dexec.args="
     --project=my-gcp-project
@@ -383,7 +383,7 @@ mvn -pl beam-runner exec:java \
 `Main` drives `ReportPipelineFactory`, which adds the full checkpoint and output tracking lifecycle.
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --processType=REPORT_PROCESSING \
   --project=my-gcp-project \
   --parentId=TRADING \
@@ -422,7 +422,7 @@ and `RptOutput`. Override with `--daReferTable`, `--daRecTable`, `--rptReferTabl
 | 9 | Route each output: BQ export job → GCS CSV or JSON | — |
 | 10 | `writeOutput(rpt_id, outpt_cd, output_ds, ...)` — inserts one RptOutput row per output step | — |
 | 11 | `clearStagedData(rpt_id)` — DELETE all RptStageDa rows linked to this run's map_id(s) | — |
-| 12 | Send email with GCS outputs as attachments, via `EmailSendUtility` (if email configured **and** an `EmailSendUtility` is available — declared in `EmailSendUtilities.create()` or injected; otherwise skipped with a warning, not a failure — see `beam-io/README.md`) | — |
+| 12 | Send email with GCS outputs as attachments, via `EmailSendUtility` (if email configured **and** an `EmailSendUtility` is available — declared in `EmailSendUtilities.create()` or injected; otherwise skipped with a warning, not a failure — see `docs/modules/beam-io.md`) | — |
 | 13a | Success → `updateStatus(rpt_id, COMPLETED)` | → **COMPLETED** |
 | 13b | Any failure → `updateStatus(rpt_id, FAILED)` | → **FAILED** |
 
@@ -530,7 +530,7 @@ ORDER BY rpt_dt DESC;
 For loading raw data — the Beam Dataflow pipeline path.
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --processType=DATA_SOURCE_DOWNLOAD \
   --project=my-gcp-project \
   --parentId=TRADING \
@@ -693,7 +693,7 @@ Now every run of this report must supply `{desk}` or the query fails at BigQuery
 (unresolved `{desk}` left as a literal string) — supply it via `--customParamsJson`:
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --processType=REPORT_PROCESSING \
   --project=my-gcp-project \
   --parentId=TRADING \

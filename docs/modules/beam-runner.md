@@ -91,7 +91,7 @@ DataSourcePipelineFactory.assemble(options)
                                                           via BigQuerySchemaUtils.toBeamSchema() — no BQ call
                                                        2. else BigQuerySchemaUtils.fetchBeamSchema() (table metadata)
                                                        3. else null → BigQuerySourceTransform resolves column names
-                                                          itself via a preview query (see beam-io/README.md)
+                                                          itself via a preview query (see docs/modules/beam-io.md)
             c. SourceRouter.routeFromConfig(schema)   read raw data (typed if schema non-null)
             d. SourceTransformChainAssembler.assemble()
                    ├─ LOOKUP: BQ side input → LookupEnrichTransform
@@ -193,7 +193,7 @@ For global ordering, use an `ORDER BY` clause in the downstream BQ view instead 
 PipelineFactory.assemble(options)
     ├─ 1. fetchBqSchema()               BQ table sources: BigQuerySchemaUtils.fetchBeamSchema()
     │       null for query-only or failed fetch → BigQuerySourceTransform resolves
-    │       column names itself via a preview query (see beam-io/README.md)
+    │       column names itself via a preview query (see docs/modules/beam-io.md)
     ├─ 2. SourceRouter.route(schema)    reads --sourceType; typed if schema non-null
     ├─ 3. TransformRegistry.of(new FilterNullsTransform(), …) + chain loop
     ├─ 4. SinkRouter.route()
@@ -237,7 +237,7 @@ emailUtility.CreateEmailRequest(params, bodyHtml, attachments);
 ```
 
 `fromAddress`/`encrypted` come from `ReportEmailConfig.fromAddress`/`.encrypted` — parsed from the
-report config's `email.from_address` / `email.encrypted` keys (see `beam-io/README.md`).
+report config's `email.from_address` / `email.encrypted` keys (see `docs/modules/beam-io.md`).
 
 ---
 
@@ -327,7 +327,7 @@ of it via `PipelineOptions` injection before calling `ReportPipelineFactory.exec
 
 Each process type's own factory classifies its failures into a typed, unchecked exception —
 `DataSourceDownloadException`, `ReportProcessingException`, `PipelineException` (all in
-`beam-core/exception/`, see `beam-core/README.md`) — before it ever reaches `FailureNotifier`.
+`beam-core/exception/`, see `docs/modules/beam-core.md`) — before it ever reaches `FailureNotifier`.
 Neither `FailureNotifier` nor its caller ever has to inspect a message string to know what
 happened.
 
@@ -379,7 +379,7 @@ one of the three (the legacy `PipelineFactory` REPORT_PROCESSING path never thro
 and a failure before any factory even runs, e.g. CLI arg parsing, has nothing to match). The
 notification is always logged; it's only emailed if `--opsFailureEmail` is set and an
 `EmailSendUtility` is configured in `EmailSendUtilities.create()` (same source as `ReportPipelineFactory`'s
-report-completion email) — see `beam-core/README.md`'s "Global failure notification" section for
+report-completion email) — see `docs/modules/beam-core.md`'s "Global failure notification" section for
 the two flags. Every step inside `sendBestEffort()` is wrapped so a notification failure can never
 mask the original exception `Main` is already in the middle of rethrowing.
 
@@ -389,10 +389,10 @@ mask the original exception `Main` is already in the middle of rethrowing.
 
 ```bash
 # From project root — builds all modules and produces the deployable JAR
-mvn package -pl beam-runner -am -DskipTests
+mvn package -DskipTests
 
 # Output:
-# beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar
+# target/beam-runner-1.0.0-SNAPSHOT-bundled.jar
 ```
 
 The `maven-shade-plugin` in `beam-runner/pom.xml` does two critical things:
@@ -404,7 +404,7 @@ The `maven-shade-plugin` in `beam-runner/pom.xml` does two critical things:
 ## Running locally (DirectRunner)
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DirectRunner \
   --sourceType=GCS \
   --gcsSourcePath=gs://my-bucket/input/*.json \
@@ -420,7 +420,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 ## Running on Dataflow
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DataflowRunner \
   --project=my-gcp-project \
   --region=us-central1 \

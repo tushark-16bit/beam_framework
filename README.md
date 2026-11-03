@@ -34,19 +34,21 @@ behind how the framework is built — open it directly in a browser.
 ## Module structure
 
 ```
-beam-pipeline-framework/
-├── beam-core/        Pure contracts — options, transform SPI, retry, models (model.bq/file/api/query/source/
+beam-pipeline-framework/            ONE Maven module (single root pom.xml); the groups below are packages
+│                                   under src/main/java/com/yourco/beam/ (and src/test/java/...)
+├── core        (options, context, transform, retry, exception, model.*)  Pure contracts — options, transform SPI, retry, models (model.bq/file/api/query/source/
 │                     datatransform/validation/schedule/checkpoint/report/email/pipeline)
-├── beam-io/          Source/sink connectors — BQ, GCS, Pub/Sub, DLQ (io.source.bq/file/api, io.sink.bq, io.bq, …)
-├── beam-utils/       Shared utilities — utils.bq/date/query/validation/gcp/metrics
-├── beam-transforms/  Built-in transform library + extension point
-└── beam-runner/      Entry point — Main + runner.datasource/report/pipeline/notification; produces fat JAR
+├── io          (io.*)         Source/sink connectors — BQ, GCS, Pub/Sub, DLQ (io.source.bq/file/api, io.sink.bq, io.bq, …)
+├── utils       (utils.*)      Shared utilities — utils.bq/date/query/validation/gcp/metrics
+├── transforms  (transforms.*) Built-in transform library + extension point
+└── runner      (runner.*)     Entry point — Main + runner.datasource/report/pipeline/notification; produces fat JAR
 
-Classes are grouped by what they are *for*, inside each module — a new class goes in the functional package
+Classes are grouped by what they are *for*, inside each package group — a new class goes in the functional package
 it belongs to, never in a package root. The full class-by-class map is in `CLAUDE.md` §4.
 ```
 
-Dependency direction (one-way only):
+Dependency direction between the package groups (one-way only — a convention now: with a single
+Maven module the compiler no longer enforces it, see CLAUDE.md §5):
 ```
 beam-runner → beam-core, beam-io, beam-utils, beam-transforms
 beam-transforms → beam-core, beam-utils
@@ -71,17 +73,17 @@ beam-core → (nothing internal)
 git clone <your-repo-url>
 cd beam-pipeline-framework
 
-# Build all modules and produce the deployable fat JAR
-mvn package -pl beam-runner -am -DskipTests
+# Build and produce the deployable fat JAR
+mvn package -DskipTests
 
 # Output:
-# beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar
+# target/beam-runner-1.0.0-SNAPSHOT-bundled.jar
 ```
 
 ### Run locally (DirectRunner — no GCP needed)
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DirectRunner \
   --sourceType=GCS \
   --gcsSourcePath=gs://my-bucket/input/*.json \
@@ -95,7 +97,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 ### Run on Dataflow (batch)
 
 ```bash
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DataflowRunner \
   --project=my-gcp-project \
   --region=us-central1 \
@@ -189,7 +191,7 @@ Change `dag_run.conf` JSON to change pipeline behaviour:
 3. Include the module in the fat JAR (Maven dependency)
 4. Use the transform name in `--transformChain`
 
-See `beam-transforms/README.md` for a complete step-by-step example with code.
+See `docs/modules/beam-transforms.md` for a complete step-by-step example with code.
 
 ---
 
@@ -239,7 +241,7 @@ dates** — it only bypasses the COMPLETED check and overwrites stored data, so 
 also pass the `--runDate` that is eligible. Calendars are read from the parameter table (`parameter_group_name = FINACOE_Calendars`, `parameter_name` = `calendarKey`) as `[{"Calendar":{"holiday":"20260101,20270901","weekend":"saturday,sunday"}}]`. Formats: `yyyy-MM-dd` for `{runDate}`/`{periodStart}`/`{periodEnd}` (and `%…%`),
 email tokens and report file names; `yyyyMMdd` for FILE `{dateCompact}`; `file_date_pattern` for
 FILE `{fileDate}`; `periodId` as an int — DAILY `yyyyMMdd`, MONTHLY `yyyyMM`, QUARTERLY `yyyyMMddqq` (first date of the
-quarter + quarter number, Q1 2026 → `2026010101`), ANNUALLY `yyyy`. See `beam-utils/README.md`.
+quarter + quarter number, Q1 2026 → `2026010101`), ANNUALLY `yyyy`. See `docs/modules/beam-utils.md`.
 
 ---
 
@@ -270,13 +272,13 @@ It is written in plain language and is readable by any capable language model (C
 
 ## Project layout deep-dive
 
-Each module has its own `README.md` explaining its internals:
+Each former module keeps a reference page under `docs/modules/` explaining its internals:
 
-- [`beam-core/README.md`](beam-core/README.md) — options, SPI interface, serialization rules
-- [`beam-io/README.md`](beam-io/README.md) — connectors, schema contract, write dispositions
-- [`beam-transforms/README.md`](beam-transforms/README.md) — built-in transforms, extension guide
-- [`beam-utils/README.md`](beam-utils/README.md) — utility API reference, calendar stubs, secrets
-- [`beam-runner/README.md`](beam-runner/README.md) — build, run locally, run on Dataflow
+- [`docs/modules/beam-core.md`](docs/modules/beam-core.md) — options, SPI interface, serialization rules
+- [`docs/modules/beam-io.md`](docs/modules/beam-io.md) — connectors, schema contract, write dispositions
+- [`docs/modules/beam-transforms.md`](docs/modules/beam-transforms.md) — built-in transforms, extension guide
+- [`docs/modules/beam-utils.md`](docs/modules/beam-utils.md) — utility API reference, calendar stubs, secrets
+- [`docs/modules/beam-runner.md`](docs/modules/beam-runner.md) — build, run locally, run on Dataflow
 
 ---
 
@@ -318,10 +320,10 @@ git clone https://github.com/YOUR_ORG/beam-pipeline-framework.git
 cd beam-pipeline-framework
 
 # Build
-mvn package -pl beam-runner -am -DskipTests
+mvn package -DskipTests
 
 # Upload JAR to GCS so Dataflow can access it
-gsutil cp beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+gsutil cp target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   gs://my-bucket/jars/beam-runner-1.0.0-SNAPSHOT-bundled.jar
 ```
 
@@ -332,11 +334,11 @@ gsutil cp beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 steps:
   - name: 'maven:3.9-eclipse-temurin-17'
     entrypoint: mvn
-    args: ['package', '-pl', 'beam-runner', '-am', '-DskipTests']
+    args: ['package', '-DskipTests']
 
   - name: 'gcr.io/cloud-builders/gsutil'
     args: ['cp',
-           'beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar',
+           'target/beam-runner-1.0.0-SNAPSHOT-bundled.jar',
            'gs://${_JAR_BUCKET}/jars/beam-runner-${SHORT_SHA}.jar']
 
 substitutions:
@@ -371,7 +373,7 @@ was still — or already — running). So both process types submit and return i
 for a datasource to finish, running the report, and sending completion/failure email all now
 happen worker-side, gated by `Wait.on()` (a Beam data-dependency barrier, not a sleep loop) instead
 of polling `DaRefer` from the driver JVM. `STATUS_CHECK` remains available as an optional,
-non-blocking diagnostic only. See `beam-runner/README.md`'s "Why nothing blocks in `main()`"
+non-blocking diagnostic only. See `docs/modules/beam-runner.md`'s "Why nothing blocks in `main()`"
 section and `CLAUDE.md` §8/§9/§17 for the full call sequence.
 
 ## DATA_SOURCE_DOWNLOAD — per-source independent pipelines
@@ -647,7 +649,7 @@ since `main()` has already returned by the time this check runs. This is the exa
 required/optional gate (`ReportDatasourceRef.required`) `REPORT_PROCESSING` itself enforces
 (`checkDatasourceAvailability()`), just checked earlier, before the report runs.
 
-See `CLAUDE.md` section 10 for the full config shape and `beam-runner/README.md`'s
+See `CLAUDE.md` section 10 for the full config shape and `docs/modules/beam-runner.md`'s
 `PipelineSequenceFactory`/`ReportFinalizeTransform` sections for the execution flow.
 
 ```bash
@@ -708,7 +710,7 @@ This is a last-resort address, separate from the per-source (`SourceFailureEmail
 per-report (`ReportEmailConfig`) recipients those two factories already use at the point of
 failure — `--opsFailureEmail` is the one that still works even if config never loaded at all. Both
 flags default to empty; leave them unset to skip notification and just log. See
-`beam-runner/README.md`'s "Failure handling" section and `CLAUDE.md` §19 for the full exception
+`docs/modules/beam-runner.md`'s "Failure handling" section and `CLAUDE.md` §19 for the full exception
 hierarchy.
 
 ## Built-in transforms reference
@@ -728,4 +730,4 @@ hierarchy.
 
 ### Request id
 
-Every run has one id, `--jobRunId` (a UUID is generated if not passed), available in logs (`jobRunId` MDC key), on workers, as the `job_run_id` label on the Dataflow job and BigQuery jobs, and in failure emails. See `beam-core/README.md`.
+Every run has one id, `--jobRunId` (a UUID is generated if not passed), available in logs (`jobRunId` MDC key), on workers, as the `job_run_id` label on the Dataflow job and BigQuery jobs, and in failure emails. See `docs/modules/beam-core.md`.

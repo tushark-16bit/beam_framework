@@ -8,44 +8,23 @@
     <groupId>com.yourco.beam</groupId>
     <artifactId>beam-pipeline-framework</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <packaging>pom</packaging>
-    <name>Beam Pipeline Framework — Parent</name>
+    <packaging>jar</packaging>
+    <name>Beam Pipeline Framework</name>
     <description>
         Configurable, plug-and-play Apache Beam ETL pipeline framework for GCP Dataflow.
         Triggered by Apache Airflow DAGs. Supports BigQuery, GCS, and Pub/Sub.
     </description>
 
     <!--
-    ╔══════════════════════════════════════════════════════════════════╗
-    ║  MODULE OVERVIEW                                                 ║
-    ║                                                                  ║
-    ║  beam-core        Pure contracts: options, transform SPI,        ║
-    ║                   retry policies, shared models. No GCP deps.   ║
-    ║                                                                  ║
-    ║  beam-io          Source/sink connectors: BigQuery, GCS,         ║
-    ║                   Pub/Sub. Depends on beam-core only.            ║
-    ║                                                                  ║
-    ║  beam-transforms  Built-in transform library (filter-nulls,      ║
-    ║                   mask-pii, etc). The extension point for        ║
-    ║                   custom transforms. Depends on beam-core        ║
-    ║                   and beam-utils.                                ║
-    ║                                                                  ║
-    ║  beam-utils       Shared utilities: BQ schema, GCS helpers,      ║
-    ║                   row validation, Secret Manager, calendar,      ║
-    ║                   date helpers, metrics. No Beam pipeline code.  ║
-    ║                                                                  ║
-    ║  beam-runner      Entry point only. Wires all modules together.  ║
-    ║                   Produces the deployable fat JAR.               ║
-    ╚══════════════════════════════════════════════════════════════════╝
-    -->
+    Single-module build. What used to be separate Maven modules are now package groups under
+    com.yourco.beam (dependency direction is a convention, not compiler-enforced — see CLAUDE.md §5):
 
-    <modules>
-        <module>beam-core</module>
-        <module>beam-io</module>
-        <module>beam-utils</module>
-        <module>beam-transforms</module>
-        <module>beam-runner</module>
-    </modules>
+      core        options, context, transform, retry, exception, model.*   — contracts, no GCP code
+      io          io.*                                                      — source/sink connectors, BQ/GCS adapters
+      utils       utils.*                                                   — stateless helpers (dates, query tokens, BnC rules, GCS)
+      transforms  transforms.*                                              — built-in transform library
+      runner      runner.*                                                  — Main + pipeline factories
+    -->
 
     <properties>
         <java.version>17</java.version>
@@ -76,28 +55,6 @@
 
     <dependencyManagement>
         <dependencies>
-
-            <!-- ── Internal modules ──────────────────────────────────────── -->
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-core</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-io</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-utils</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-transforms</artifactId>
-                <version>${project.version}</version>
-            </dependency>
 
             <!-- ── Apache Beam ───────────────────────────────────────────── -->
             <dependency>
@@ -204,12 +161,25 @@
         </dependencies>
     </dependencyManagement>
 
-    <!-- Dependencies inherited by every child module -->
     <dependencies>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
+        <!-- Apache Beam -->
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-sdks-java-core</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-sdks-java-io-google-cloud-platform</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-runners-google-cloud-dataflow-java</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-runners-direct-java</artifactId></dependency>
+        <!-- GCP clients (versions from the libraries BOM) -->
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-bigquery</artifactId></dependency>
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-storage</artifactId></dependency>
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-secretmanager</artifactId></dependency>
+        <!-- File parsing, JSON, mail -->
+        <dependency><groupId>org.apache.commons</groupId><artifactId>commons-csv</artifactId></dependency>
+        <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml</artifactId></dependency>
+        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+        <dependency><groupId>org.eclipse.angus</groupId><artifactId>angus-mail</artifactId></dependency>
+        <!-- Logging -->
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-simple</artifactId></dependency>
+        <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -231,6 +201,53 @@
     </distributionManagement>
 
     <build>
+        <finalName>beam-runner-${project.version}</finalName>
+        <plugins>
+            <!--
+                Shade plugin builds the fat JAR submitted to Dataflow.
+                ServicesResourceTransformer is CRITICAL: it merges all
+                META-INF/services/* files from all JARs into one,
+                preserving SPI registration across all modules.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.1</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <!-- Prevents dependency-reduced-pom.xml from being written.
+                                 Without this, Artifactory (if deploy is ever re-enabled) would
+                                 store a POM with stripped dependencies, breaking consumers. -->
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>com.yourco.beam.runner.Main</mainClass>
+                                </transformer>
+                                <!-- MUST have this or SPI breaks in the fat JAR -->
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                            <shadedArtifactAttached>true</shadedArtifactAttached>
+                            <!-- keep the pre-merge jar name so Flex Template / Airflow references still work -->
+                            <outputFile>${project.build.directory}/beam-runner-${project.version}-bundled.jar</outputFile>
+                            <shadedClassifierName>bundled</shadedClassifierName>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
         <pluginManagement>
             <plugins>
                 <plugin>

@@ -31,12 +31,12 @@ Read it fully before making any changes. Written for any capable language model 
 >
 > | Changed | Must also update |
 > |---|---|
-> | Any `.java` file in `beam-io/` | `beam-io/README.md` — add/edit the class entry |
-> | Any `.java` file in `beam-utils/` | `beam-utils/README.md` |
-> | Any `.java` file in `beam-transforms/` | `beam-transforms/README.md` |
-> | Any `.java` file in `beam-runner/` | `beam-runner/README.md` |
+> | Any `.java` file under `.../io/` (package group `beam-io`) | `docs/modules/beam-io.md` — add/edit the class entry |
+> | Any `.java` file under `.../utils/` (`beam-utils`) | `docs/modules/beam-utils.md` |
+> | Any `.java` file under `.../transforms/` (`beam-transforms`) | `docs/modules/beam-transforms.md` |
+> | Any `.java` file under `.../runner/` (`beam-runner`) | `docs/modules/beam-runner.md` |
 > | New class added anywhere | Section 4 file map in this file (`CLAUDE.md`) |
-> | New CLI flag in `FrameworkOptions` | Section 17 build reference + `beam-core/README.md` + root `README.md` |
+> | New CLI flag in `FrameworkOptions` | Section 17 build reference + `docs/modules/beam-core.md` + root `README.md` |
 > | Execution path changed | Section 8 or 9 in this file + `WALKTHROUGH.md` sequence diagram |
 > | New BQ table or schema | Section 10 in this file + root `README.md` |
 > | Architecture rule changed | Section 5 in this file + root `README.md` |
@@ -53,16 +53,16 @@ Read it fully before making any changes. Written for any capable language model 
 > ### What "documented" means
 >
 > - The class appears in Section 4 of this file with a one-line description.
-> - Its module README has an entry or updated entry.
+> - Its `docs/modules/<group>.md` page has an entry or updated entry.
 > - If it changes an execution path, the execution path diagram (Section 8/9) reflects it.
-> - If it adds a CLI flag, the flag appears in Section 17 and `beam-core/README.md`.
+> - If it adds a CLI flag, the flag appears in Section 17 and `docs/modules/beam-core.md`.
 > - The commit message is descriptive enough that a reader can understand the change without
 >   reading the diff.
 
 ---
 
 For human-readable documentation, see [`README.md`](README.md), [`WALKTHROUGH.md`](WALKTHROUGH.md),
-and the per-module `README.md` files. [`docs/field-guide.html`](docs/field-guide.html) is a
+and the per-package-group reference pages in `docs/modules/`. [`docs/field-guide.html`](docs/field-guide.html) is a
 browsable, narrative walkthrough of the same material — open it in a browser rather than reading
 it as markdown.
 
@@ -91,15 +91,15 @@ triggered by Apache Airflow. It supports two process types:
 
 | Type of change | READMEs to update |
 |---|---|
-| New transform | `beam-transforms/README.md` + root `README.md` |
-| New source or sink connector | `beam-io/README.md` |
-| New utility class | `beam-utils/README.md` |
-| New pipeline option / CLI flag | `beam-core/README.md` + root `README.md` |
-| Change to pipeline assembly logic | `beam-runner/README.md` |
+| New transform | `docs/modules/beam-transforms.md` + root `README.md` |
+| New source or sink connector | `docs/modules/beam-io.md` |
+| New utility class | `docs/modules/beam-utils.md` |
+| New pipeline option / CLI flag | `docs/modules/beam-core.md` + root `README.md` |
+| Change to pipeline assembly logic | `docs/modules/beam-runner.md` |
 | New module | Root `README.md` (module structure + dependency diagram) |
 | Any architectural change | Root `README.md` + `WALKTHROUGH.md` (update the relevant diagram) |
-| New BQ param/config table | `beam-io/README.md` (BQ config section) + root `README.md` |
-| New model class | `beam-core/README.md` (model table) + this file (section 4 file map) |
+| New BQ param/config table | `docs/modules/beam-io.md` (BQ config section) + root `README.md` |
+| New model class | `docs/modules/beam-core.md` (model table) + this file (section 4 file map) |
 
 If you add a class → describe it.
 If you add a flag → add it to the config table.
@@ -117,24 +117,32 @@ Read in this order for a complete mental model:
 0b. BNC_RULES.md                                      — Balance & Control: legacy rules (Part 1), how this framework maps them (Part 2)
 1.  WALKTHROUGH.md                                    — UML diagrams + execution flows (read this first)
 2.  EXAMPLE.md                                        — end-to-end BQ param store example with DDL + run command
-3.  beam-core/.../options/FrameworkOptions.java       — all CLI flags; the config contract
-4.  beam-runner/.../runner/Main.java                  — entry point; how process type routes
-5.  beam-runner/.../runner/datasource/DataSourcePipelineFactory  — DATA_SOURCE_DOWNLOAD orchestration
-6.  beam-runner/.../runner/report/ReportPipelineFactory      — REPORT_PROCESSING orchestration (BQ-based)
-7.  beam-io/.../io/params/BigQueryParameterAdapter    — key-value BQ param store interface + impl
-8.  beam-io/.../io/config/BigQueryReportRepository    — report config fetched from parameter_store nested JSON
-9.  beam-core/.../transform/BeamTransform.java        — transform interface; the extension contract
-10. beam-runner/.../runner/pipeline/PipelineFactory.java       — legacy REPORT_PROCESSING (transform chain)
-11. beam-io/.../io/config/BigQuerySourceConfigRepository — source config rows fetched from BQ (DATA_SOURCE_DOWNLOAD)
-12. beam-io/.../io/source/SourceRouter.java            — source type → connector mapping
-13. beam-runner/.../runner/datasource/SourceTransformChainAssembler — LOOKUP/GROUP_BY/SORT_BY assembly
-14. beam-io/.../io/bq/BigQueryJobService.java      — how BQ jobs run for reports
-15. beam-io/.../io/checkpoint/DataSourceCheckpointAdapter — checkpoint lifecycle (LOADING→COMPLETED/FAILED)
+3.  .../options/FrameworkOptions.java       — all CLI flags; the config contract
+4.  .../runner/Main.java                  — entry point; how process type routes
+5.  .../runner/datasource/DataSourcePipelineFactory  — DATA_SOURCE_DOWNLOAD orchestration
+6.  .../runner/report/ReportPipelineFactory      — REPORT_PROCESSING orchestration (BQ-based)
+7.  .../io/params/BigQueryParameterAdapter    — key-value BQ param store interface + impl
+8.  .../io/config/BigQueryReportRepository    — report config fetched from parameter_store nested JSON
+9.  .../transform/BeamTransform.java        — transform interface; the extension contract
+10. .../runner/pipeline/PipelineFactory.java       — legacy REPORT_PROCESSING (transform chain)
+11. .../io/config/BigQuerySourceConfigRepository — source config rows fetched from BQ (DATA_SOURCE_DOWNLOAD)
+12. .../io/source/SourceRouter.java            — source type → connector mapping
+13. .../runner/datasource/SourceTransformChainAssembler — LOOKUP/GROUP_BY/SORT_BY assembly
+14. .../io/bq/BigQueryJobService.java      — how BQ jobs run for reports
+15. .../io/checkpoint/DataSourceCheckpointAdapter — checkpoint lifecycle (LOADING→COMPLETED/FAILED)
 ```
 
 ---
 
 ## 4. Complete file map
+
+> **Build layout:** there is ONE Maven module (the root `pom.xml`, packaging `jar`). The names
+> `beam-core`, `beam-io`, `beam-utils`, `beam-transforms`, `beam-runner` below are **package groups**
+> (logical layers) under `src/main/java/com/yourco/beam/`, not Maven modules — package → group:
+> `options/context/transform/retry/exception/model.*` = core, `io.*` = io, `utils.*` = utils,
+> `transforms.*` = transforms, `runner.*` = runner. Their reference pages live in `docs/modules/`.
+> Tests are under `src/test/java/...` in the same packages. The fat JAR is
+> `target/beam-runner-<version>-bundled.jar` (name kept from the multi-module build).
 
 Every source file, one line each. Classes are grouped by **what they are for**, then by connector type
 (`bq` / `file` / `api` …). Package layout (all under `com.yourco.beam`):
@@ -163,7 +171,7 @@ beam-runner      runner (Main only)  runner.datasource  runner.report  runner.pi
 **Where a new class goes:** into the functional package it belongs to — never into a package root, and
 not into `model` itself. Add a package when a new function or connector type needs one, and update this
 section. The paths in the entries below are relative to the module's base package
-(`com/yourco/beam/`), e.g. `model/bq/BqFetchConfig.java` is `beam-core/.../model/bq/BqFetchConfig.java`.
+(`com/yourco/beam/`), e.g. `model/bq/BqFetchConfig.java` is `.../model/bq/BqFetchConfig.java`.
 
 ### beam-core — contracts only, no GCP code
 
@@ -609,7 +617,10 @@ example/ExampleWorkflow.java    Self-contained end-to-end example. Shows: BigQue
 
 ## 5. Architecture rules — non-negotiable
 
-### Module dependency direction
+### Package-group dependency direction (convention — NOT compiler-enforced)
+
+Since the single-pom restructuring the layers are packages of one module, so nothing in the build stops
+`io` importing `utils`. Treat the rule as binding anyway and check imports in review.
 
 ```
 beam-runner → beam-core, beam-io, beam-utils, beam-transforms
@@ -669,7 +680,7 @@ Sources are **never merged**. Each `SourceConfig` is an independent Beam DAG bra
 4. Create `MySourceTransform` (thin Beam wrapper) in `beam-io/source/`
 5. Add a case to `SourceRouter.routeFromConfig()` switch
 6. Add required config fields to `SourceConfig` model and `BigQuerySourceConfigRepository.rowToSourceConfig()`
-7. Update `beam-io/README.md` and root `README.md`
+7. Update `docs/modules/beam-io.md` and root `README.md`
 
 ### Add a new per-source transform type
 
@@ -677,7 +688,7 @@ Sources are **never merged**. Each `SourceConfig` is an independent Beam DAG bra
 2. Add the type constant to `SourceTransformConfig` (e.g., `public static final String MY_TYPE = "MY_TYPE"`)
 3. Add a case to `SourceTransformChainAssembler.assemble()` switch
 4. Add config fields to `SourceTransformConfig` and its JSON parsing in `BigQuerySourceConfigRepository.toSourceTransforms()`
-5. Update `beam-transforms/README.md`
+5. Update `docs/modules/beam-transforms.md`
 
 ### Add a new report transformation step type
 
@@ -692,13 +703,13 @@ the report, with `query_template` referencing any alias in the registry. Custom 
 2. Use named `static final` inner classes for composite and DoFn
 3. Output to both `SUCCESS_TAG` and `DEAD_LETTER_TAG`
 4. Add `new MyTransform()` to the `TransformRegistry.of(...)` list in `PipelineFactory` (no ServiceLoader / META-INF/services)
-5. Update `beam-transforms/README.md`
+5. Update `docs/modules/beam-transforms.md`
 
 ### Add a new CLI flag
 
 1. Add getter + setter in `FrameworkOptions.java` with `@Description`
 2. Add `@Default.*` if it has a sensible default; `@Validation.Required` if mandatory
-3. Update `beam-core/README.md` and root `README.md`
+3. Update `docs/modules/beam-core.md` and root `README.md`
 
 ### Add a new report type
 
@@ -1006,7 +1017,7 @@ each field means. `BigQuerySourceConfigRepository` only retrieves these values i
 being mistaken for an absent one — an absent schedule means the item is not processed); the Finance Automation rules that interpret them — WHEN
 (`frequency + freqRunDay + maxFreqRunDay + calendarKey`), WHICH period (`frequency + dayLag`),
 WHAT period-end date (`dateType + calendarKey`) — are `RunDateCalculator` (beam-utils; see §4 and
-`beam-utils/README.md`). `maxFreqRunDay` is a `WD±n` string like `freqRunDay`; a bare number is
+`docs/modules/beam-utils.md`). `maxFreqRunDay` is a `WD±n` string like `freqRunDay`; a bare number is
 not evaluable. Business-day lookups read the calendar rows of the same parameter table
 (`parameter_group_name = FINACOE_Calendars`, `parameter_name = calendarKey`) via `BigQueryBusinessCalendarProvider`:
 `[{"Calendar":{"holiday":"20260101,20270901","weekend":"saturday,sunday"}}]`.
@@ -1351,17 +1362,17 @@ new run reaches `COMPLETED`.
 
 ```bash
 # Run unit tests (currently: beam-io and beam-utils pure-logic classes only — see their READMEs)
-mvn -pl beam-io,beam-utils -am test
+mvn test
 
 # Build fat JAR from project root
-mvn package -pl beam-runner -am -DskipTests
+mvn package -DskipTests
 
 # Run DATA_SOURCE_DOWNLOAD locally (DirectRunner) — source config read from parameter_store.
 # Submits and returns IMMEDIATELY — no poll loop, no waitUntilFinish(). Finalization (validation,
 # checkpoint update, failure email) happens on the worker, inside PostDownloadFinalizeTransform;
 # this call does not wait for it. (Required by the Dataflow Flex Template launch contract — see
 # Main.java's class javadoc.)
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DirectRunner \
   --processType=DATA_SOURCE_DOWNLOAD \
   --parentId=TRADING \
@@ -1391,7 +1402,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 
 # Optional one-shot diagnostic — the only way to check readiness from outside the pipeline now,
 # since DATA_SOURCE_DOWNLOAD/PIPELINE no longer poll or block at all:
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --processType=STATUS_CHECK \
   --datasourceName=trades \
   --subprocessName=eod \
@@ -1406,7 +1417,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 # Run REPORT_PROCESSING (BQ-configured) — no JDBC required
 # NOTE: --emailSmtpHost and --smtpPasswordSecretId are no longer CLI flags.
 #       Add them as rows in parameter_store (keys: email_smtp_host, smtp_password_secret_id).
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DirectRunner \
   --processType=REPORT_PROCESSING \
   --reportName=daily_trades_report \
@@ -1423,7 +1434,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 # and its completion/failure email, run on a worker once every datasource branch finishes — see
 # ReportFinalizeTransform.java. No STATUS_CHECK polling or separate REPORT_PROCESSING call needed
 # from Airflow, and nothing here blocks the Flex Template launcher.
-java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
+java -jar target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
   --runner=DirectRunner \
   --processType=PIPELINE \
   --parentId=TRADING \
@@ -1444,7 +1455,7 @@ java -jar beam-runner/target/beam-runner-1.0.0-SNAPSHOT-bundled.jar \
 
 # Run ExampleWorkflow (BQ params → BQ transform → GCS CSV)
 # See EXAMPLE.md for required BQ table setup
-mvn -pl beam-runner exec:java \
+mvn exec:java \
   -Dexec.mainClass=com.yourco.beam.runner.example.ExampleWorkflow \
   "-Dexec.args=--project=my-gcp-project --paramBqProject=my-gcp-project \
     --paramBqDataset=dw --reportName=daily_trades_summary \
@@ -1471,8 +1482,8 @@ Requires an `EmailSendUtility` returned by `EmailSendUtilities.create()`; if non
 
 ## 18. Key invariants to preserve
 
-1. `beam-core` has zero dependencies on sibling modules — it is the root.
-2. `beam-io` depends only on `beam-core` — never on `beam-utils` or `beam-transforms`.
+1. The `beam-core` package group has zero dependencies on the other package groups — it is the root.
+2. The `beam-io` package group depends only on `beam-core` — never on `beam-utils` or `beam-transforms`.
 3. All Beam sources return `PCollection<Row>` with `.setRowSchema()` called.
 4. Each `SourceConfig` produces exactly one independent Beam branch — never merged.
 5. `BeamTransform` implementations always output to both `SUCCESS_TAG` and `DEAD_LETTER_TAG`.

@@ -67,7 +67,7 @@ types asserting that every evaluable decision (skipped ones included) carries a 
 `QueryParameterResolverTest.java`: standard-token resolution, step-level
 `query_params_json` resolution, `--customParamsJson` resolution and its override of a
 same-named step-level key, standard-token references inside a custom value, and malformed/
-non-object `--customParamsJson` rejection. Run with `mvn -pl beam-utils -am test`.
+non-object `--customParamsJson` rejection. Run with `mvn test`.
 
 **Required DB tables** (must be created before first run):
 
