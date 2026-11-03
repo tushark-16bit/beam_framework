@@ -128,12 +128,12 @@ public final class SideEffectEmailTransform extends PTransform<PCollection<Row>,
                 String subject = row.getString("subject");
                 String body    = row.getString("body");
                 String cc      = row.getSchema().hasField("cc") ? row.getString("cc") : null;
-    
+
                 if (to == null || to.isBlank()) {
                     LOG.warn("Skipping email — 'to' field is blank");
                     return;
                 }
-    
+
                 try {
                     MimeMessage message = new MimeMessage(mailSession);
                     message.setFrom(new InternetAddress(fromAddress));

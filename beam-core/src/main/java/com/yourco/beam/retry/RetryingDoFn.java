@@ -56,7 +56,7 @@ public final class RetryingDoFn extends DoFn<Row, Row> {
         com.yourco.beam.context.WorkerLogging.open(pipelineOptions);
         try {
             int attempt = 0;
-    
+
             while (true) {
                 try {
                     out.get(SUCCESS).output(fn.apply(row));
@@ -69,7 +69,7 @@ public final class RetryingDoFn extends DoFn<Row, Row> {
                         out.get(DEAD_LETTER).output(FailedRecord.of(row, e, attempt));
                         return;
                     }
-    
+
                     long delay = retryPolicy.delayMs(attempt);
                     LOG.debug("Attempt {} failed ({}); retrying in {}ms…", attempt, e.getMessage(), delay);
                     if (delay > 0) {

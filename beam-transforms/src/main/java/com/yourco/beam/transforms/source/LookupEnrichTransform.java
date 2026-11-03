@@ -93,18 +93,18 @@ public final class LookupEnrichTransform extends PTransform<PCollection<Row>, PC
             try {
                 Row mainRow = ctx.element();
                 Map<String, String> lookupMap = ctx.sideInput(lookupView);
-    
+
                 Object keyVal = mainRow.getValue(config.dataKeyField);
                 String lookupKey = keyVal != null ? keyVal.toString() : null;
-    
+
                 String lookupJson = (lookupKey != null) ? lookupMap.get(lookupKey) : null;
-    
+
                 if (lookupJson == null) {
                     // No match — pass main row through unchanged (left join)
                     ctx.output(mainRow);
                     return;
                 }
-    
+
                 Map<String, Object> lookupRow;
                 try {
                     lookupRow = objectMapper.readValue(lookupJson, MAP_TYPE);
@@ -113,21 +113,21 @@ public final class LookupEnrichTransform extends PTransform<PCollection<Row>, PC
                     ctx.output(mainRow);
                     return;
                 }
-    
+
                 // Determine which fields to merge
                 List<String> fieldsToAdd = config.mergeAllFields()
                     ? new ArrayList<>(lookupRow.keySet())
                     : config.outputFields;
-    
+
                 // Build merged schema and values
                 Schema mainSchema = mainRow.getSchema();
                 List<Schema.Field> mergedFields = new ArrayList<>(mainSchema.getFields());
                 List<Object> mergedValues = new ArrayList<>();
-    
+
                 for (Schema.Field f : mainSchema.getFields()) {
                     mergedValues.add(mainRow.getValue(f.getName()));
                 }
-    
+
                 for (String lookupField : fieldsToAdd) {
                     if (!lookupRow.containsKey(lookupField)) continue;
                     String outputName = mainSchema.hasField(lookupField)
@@ -137,7 +137,7 @@ public final class LookupEnrichTransform extends PTransform<PCollection<Row>, PC
                     Object val = lookupRow.get(lookupField);
                     mergedValues.add(val != null ? val.toString() : null);
                 }
-    
+
                 Schema mergedSchema = Schema.builder().addFields(mergedFields).build();
                 ctx.output(Row.withSchema(mergedSchema).addValues(mergedValues).build());
             } finally {

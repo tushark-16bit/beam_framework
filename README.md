@@ -729,3 +729,19 @@ hierarchy.
 ### Request id
 
 Every run has one id, `--jobRunId` (a UUID is generated if not passed), available in logs (`jobRunId` MDC key), on workers, as the `job_run_id` label on the Dataflow job and BigQuery jobs, and in failure emails. See `beam-core/README.md`.
+
+
+## Code-quality plugins (Maven)
+
+Configured once in the root `pom.xml` (versions in properties, config in `config/`), bound to `mvn verify`:
+
+| Plugin | Mode | What it does |
+|---|---|---|
+| maven-enforcer | **fails build** | Java 17+, Maven 3.6.3+, no JDBC drivers; per-module dependency boundaries (`beam-core` none; `beam-io`/`beam-utils` only `beam-core`; `beam-transforms` only core+utils) — CLAUDE.md §5 |
+| spotless | **fails build** | removes unused imports, trailing whitespace, enforces final newline. Fix with `mvn spotless:apply` |
+| jacoco | report only (no threshold) | coverage at `<module>/target/site/jacoco/index.html` after `mvn test` |
+| spotbugs | report only | bug patterns (`failOnError=false`, threshold High) |
+| checkstyle | report only | `config/checkstyle.xml`: bans anonymous `DoFn`, `ServiceLoader.load`, `waitUntilFinish`, JDBC, `System.out`/`printStackTrace`; unused/star imports |
+| pmd (+cpd) | report only | `config/pmd-ruleset.xml` correctness rules + copy/paste detection |
+
+Report-only tools never fail the build yet; set `failOnViolation=true` (checkstyle/pmd) / remove `failOnError=false` (spotbugs) once their baseline is clean.

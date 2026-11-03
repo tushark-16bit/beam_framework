@@ -100,17 +100,17 @@ public final class FileSourceTransform extends PTransform<PBegin, PCollection<Ro
                 LocalDate runDate = LocalDate.parse(runDateIso);
                 String gcsPath = FileSourceAdapter.resolvePath(fileConfig, periodId, runDate);
                 LOG.info("Downloading file: {}", gcsPath);
-    
+
                 byte[] fileBytes = downloadFromGcs(gcsPath);
                 LOG.info("Downloaded {} bytes from {}", fileBytes.length, gcsPath);
-    
+
                 FileSourceAdapter.FileParseResult result = switch (fileConfig.fileType) {
                     case "CSV"   -> FileSourceAdapter.parseCsv(fileBytes, fileConfig);
                     case "EXCEL" -> FileSourceAdapter.parseExcel(fileBytes, fileConfig);
                     default -> throw new IllegalArgumentException(
                         "Unsupported file type: " + fileConfig.fileType + ". Supported: CSV, EXCEL");
                 };
-    
+
                 LOG.info("Parsed {} rows from {} ({}, header legend: {})",
                          result.rows().size(), gcsPath, fileConfig.fileType,
                          result.headerLegendJson() != null ? "present" : "none");
