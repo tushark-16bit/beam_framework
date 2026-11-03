@@ -21,7 +21,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.List;
 
 /**
  * Sample transform that demonstrates the Beam {@code @Setup} / {@code @Teardown}
@@ -205,15 +204,15 @@ public final class EnrichFromExternalApiTransform implements BeamTransform {
                             0));
                     return;
                 }
-    
+
                 try {
                     // Call the external API with the lookup key
                     String enrichmentJson = callApi(lookupKey.toString());
-    
+
                     // Merge the API response fields into a new Row with the output schema
                     Row enriched = mergeEnrichment(row, enrichmentJson, outputSchema);
                     out.get(SUCCESS_TAG).output(enriched);
-    
+
                 } catch (Exception e) {
                     // API call failed — route to DLQ for inspection and possible replay
                     LOG.warn("API enrichment failed for key '{}': {}", lookupKey, e.getMessage());

@@ -1555,3 +1555,19 @@ catch block left running to reach. See §17's "Global failure notification" for 
 (`--opsFailureEmail`, `--opsFailureFromAddress`) that control whether a notification actually gets
 emailed, versus just logged — both paths (driver-JVM catch, worker-side DoFn) go through the same
 `FailureNotifier.notify()` and honor the same flags.
+
+
+## Code-quality plugins (Maven)
+
+Configured once in the root `pom.xml` (versions in properties, rules in `config/`), bound to `mvn verify`:
+
+| Plugin | Mode | What it does |
+|---|---|---|
+| maven-enforcer | **fails build** | Java 17+, Maven 3.6.3+, no JDBC drivers. (The old per-module dependency-boundary rule no longer exists — there is one module; see §5.) |
+| spotless | **fails build** | removes unused imports and trailing whitespace, enforces a final newline. Fix with `mvn spotless:apply` |
+| jacoco | report only (no threshold) | coverage at `target/site/jacoco/index.html` after `mvn test` |
+| spotbugs | report only | bug patterns (`failOnError=false`, threshold High) |
+| checkstyle | report only | `config/checkstyle.xml`: bans anonymous `DoFn`, `ServiceLoader.load`, `waitUntilFinish`, JDBC, `System.out`/`printStackTrace`; unused/star imports |
+| pmd (+cpd) | report only | `config/pmd-ruleset.xml` correctness rules + copy/paste detection |
+
+Report-only tools never fail the build yet; set `failOnViolation=true` (checkstyle/pmd) / remove `failOnError=false` (spotbugs) once their baseline is clean.

@@ -14,10 +14,7 @@ import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.Row;
 import org.apache.beam.sdk.values.TypeDescriptor;
 import org.apache.beam.sdk.values.TypeDescriptors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -130,17 +127,17 @@ public final class GroupByTransform extends PTransform<PCollection<Row>, PCollec
             try {
                 String key = kv.getKey();
                 Iterable<Row> rows = kv.getValue();
-    
+
                 // Split the pipe-delimited key back into field values
                 String[] keyParts = key.split("\\|", -1);
-    
+
                 // Accumulators per aggregation
                 double[] sums  = new double[aggregations.size()];
                 double[] mins  = new double[aggregations.size()];
                 double[] maxes = new double[aggregations.size()];
                 long[]   counts = new long[aggregations.size()];
                 boolean[] initialized = new boolean[aggregations.size()];
-    
+
                 for (Row row : rows) {
                     for (int i = 0; i < aggregations.size(); i++) {
                         AggregationConfig agg = aggregations.get(i);
@@ -159,7 +156,7 @@ public final class GroupByTransform extends PTransform<PCollection<Row>, PCollec
                         }
                     }
                 }
-    
+
                 // Build output row
                 Row.Builder rowBuilder = Row.withSchema(outputSchema);
                 for (int i = 0; i < groupByFields.size() && i < keyParts.length; i++) {

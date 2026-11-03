@@ -105,7 +105,7 @@ public final class ApiSourceTransform extends PTransform<PBegin, PCollection<Row
                 LOG.info("Fetching API data for datasource: {}", datasourceName);
                 List<String> records = adapter.fetchAll(apiConfig, authToken);
                 LOG.info("Fetched {} records from API for datasource: {}", records.size(), datasourceName);
-    
+
                 for (String jsonRecord : records) {
                     out.output(Row.withSchema(Schemas.RAW_JSON).addValue(jsonRecord).build());
                 }
