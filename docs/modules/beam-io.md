@@ -393,6 +393,12 @@ reached by unnesting `Data`.
 
 Used by `GcsSinkTransform` and `PubSubSinkTransform`. Import it in your own sinks.
 
+`JsonUtils.rowToRecordJson(row)` is what `DataSourceRecordSinkTransform` stores in `DaRec`. A single-field
+`raw_json STRING` row (FILE, API, Pub/Sub, GCS and untyped-BigQuery sources) is stored as its `raw_json` content,
+i.e. the record itself (`{"A":"USD",...}`), not wrapped again as `{"raw_json":"{\"A\":...}"}`; every other row is
+serialized field by field. Without this, `JSON_VALUE(row, '$.A')` returned NULL and a FILE header legend was
+never recognised. Runs stored before this fix keep the wrapped shape — re-run them (`--manualOverrun`).
+
 ---
 
 ## Unit tests

@@ -579,7 +579,7 @@ Source of truth: `docs/modules/*.md` (per-area detail), `CLAUDE.md` §8–§19 (
 | Business Date | the date the run is for (`--runDate` or today in the business time zone) |
 | Reporting period / `per_id` | the period the data is for, calculated from the Business Date and `frequency` |
 | `da_id` | id of one data source run; ties `DaRefer` to its `DaRec` pages |
-| Page | up to 250 source rows stored as one JSON value in `DaRec` |
+| Page | up to 250 source rows stored as one JSON value in `DaRec`; each row is the record itself (`{"A":"USD",...}` for FILE, column-name keys for BQ). A run stored with rows shaped `{"raw_json":"{...}"}` predates a fix — report/BnC SQL on it sees NULLs; re-run it with `--manualOverrun` |
 | Alias | the name a report SQL step uses for a data source or an earlier step's result |
 | BnC | Balance & Control: compare counts/amounts of the stored data with a reference |
 | Staging | the temporary copy of a source's pages used while a report runs (`RptStageDa`) |

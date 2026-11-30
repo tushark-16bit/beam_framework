@@ -39,6 +39,28 @@ public final class JsonUtils {
         return sb.append('}').toString();
     }
 
+    /**
+     * Serializes a row for storage in {@code DaRec}: the record itself, not the Beam row around it.
+     *
+     * <p>File, API, Pub/Sub, GCS and untyped-BigQuery sources emit single-field
+     * {@code raw_json STRING} rows whose value is already the record as a JSON object (or a
+     * marker-wrapped header legend). {@link #rowToJson} would wrap it again as
+     * {@code {"raw_json":"{\"A\":...}"}}, so {@code JSON_VALUE(row, '$.A')} would return NULL
+     * and the legend marker would never be recognised. Such a row is therefore stored as its
+     * {@code raw_json} content; every other row (typed BigQuery) is serialized field by field.
+     */
+    public static String rowToRecordJson(Row row) {
+        List<Schema.Field> fields = row.getSchema().getFields();
+        if (fields.size() == 1 && "raw_json".equals(fields.get(0).getName())
+                && fields.get(0).getType().getTypeName() == Schema.TypeName.STRING) {
+            String content = row.getString("raw_json");
+            if (content != null) {
+                return content;
+            }
+        }
+        return rowToJson(row);
+    }
+
     private static void appendValue(StringBuilder sb, Object value, Schema.FieldType type) {
         if (value == null) {
             sb.append("null");

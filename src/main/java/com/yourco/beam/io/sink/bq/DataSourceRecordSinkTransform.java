@@ -166,7 +166,7 @@ public final class DataSourceRecordSinkTransform extends PTransform<PCollection<
 
     private static final class RowToJsonFn implements SerializableFunction<Row, String> {
         private static final long serialVersionUID = 1L;
-        @Override public String apply(Row row) { return JsonUtils.rowToJson(row); }
+        @Override public String apply(Row row) { return JsonUtils.rowToRecordJson(row); }
     }
 
     private static final class AddConstantKeyFn implements SerializableFunction<String, KV<String, String>> {
