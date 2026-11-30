@@ -61,7 +61,7 @@ Read it fully before making any changes. Written for any capable language model 
 
 ---
 
-For human-readable documentation, see [`README.md`](README.md), [`WALKTHROUGH.md`](WALKTHROUGH.md),
+For human-readable documentation, see [`docs/OPERATIONS_MANUAL.md`](docs/OPERATIONS_MANUAL.md) (operators: inputs, flows, errors — **update it whenever a config key, flag, status or error message changes**), [`README.md`](README.md), [`WALKTHROUGH.md`](WALKTHROUGH.md),
 and the per-package-group reference pages in `docs/modules/`. [`docs/field-guide.html`](docs/field-guide.html) is a
 browsable, narrative walkthrough of the same material — open it in a browser rather than reading
 it as markdown.
@@ -114,6 +114,7 @@ Read in this order for a complete mental model:
 
 ```
 0.  DATE_SCHEDULING_RULES.md                          — date/scheduling contract (read FIRST for anything touching dates)
+0a. docs/OPERATIONS_MANUAL.md                        — how to run, configure and troubleshoot (inputs, mandatory/optional/conditional, errors)
 0b. BNC_RULES.md                                      — Balance & Control: legacy rules (Part 1), how this framework maps them (Part 2)
 1.  WALKTHROUGH.md                                    — UML diagrams + execution flows (read this first)
 2.  EXAMPLE.md                                        — end-to-end BQ param store example with DDL + run command

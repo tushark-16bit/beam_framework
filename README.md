@@ -59,6 +59,8 @@ beam-core → (nothing internal)
 
 ---
 
+> Running or supporting the automation? Start with [`docs/OPERATIONS_MANUAL.md`](docs/OPERATIONS_MANUAL.md): inputs (mandatory / optional / conditional), flows, status checks and error troubleshooting.
+
 ## Quick start
 
 ### Prerequisites
