@@ -41,13 +41,15 @@ Read it fully before making any changes. Written for any capable language model 
 > | New BQ table or schema | Section 10 in this file + root `README.md` |
 > | Architecture rule changed | Section 5 in this file + root `README.md` |
 > | New example or runnable | `EXAMPLE.md` if it teaches the BQ param pattern |
+> | **Any config key, CLI flag, default, status/lifecycle value, error message / exception reason, or conditional flow (operator-visible behaviour)** | **`docs/OPERATIONS_MANUAL.md` — mandatory, same change** (inputs, mandatory/optional/conditional, errors §10, checklist §11) |
 >
 > ### Enforcement mechanisms (automatically active in this repo)
 >
-> - **Stop hook** (`.claude/settings.json`) — fires at the end of every Claude response and
->   prints a warning if code files changed without any doc files being touched.
-> - **git pre-commit hook** (`.git/hooks/pre-commit`) — **blocks the commit** if `.java` files
->   are staged but no `README.md` / `CLAUDE.md` / `WALKTHROUGH.md` is staged alongside them.
+> - **Stop hook** (`.claude/settings.json` → `scripts/check-docs.sh working`) — at the end of every Claude
+>   response, warns if Java code changed without any doc, or operator-visible code changed without
+>   `docs/OPERATIONS_MANUAL.md`.
+> - **git pre-commit hook** (`.githooks/pre-commit` → `scripts/check-docs.sh staged`) — **blocks the commit** for the same
+>   two cases. Enable once per clone: `git config core.hooksPath .githooks`.
 >   Override only for genuine doc-free changes: `git commit --no-verify`.
 >
 > ### What "documented" means
@@ -56,6 +58,7 @@ Read it fully before making any changes. Written for any capable language model 
 > - Its `docs/modules/<group>.md` page has an entry or updated entry.
 > - If it changes an execution path, the execution path diagram (Section 8/9) reflects it.
 > - If it adds a CLI flag, the flag appears in Section 17 and `docs/modules/beam-core.md`.
+> - If it changes anything an operator sees or configures (key, flag, default, status, error text, conditional flow), `docs/OPERATIONS_MANUAL.md` is updated in the same change.
 > - The commit message is descriptive enough that a reader can understand the change without
 >   reading the diff.
 
@@ -100,6 +103,7 @@ triggered by Apache Airflow. It supports two process types:
 | Any architectural change | Root `README.md` + `WALKTHROUGH.md` (update the relevant diagram) |
 | New BQ param/config table | `docs/modules/beam-io.md` (BQ config section) + root `README.md` |
 | New model class | `docs/modules/beam-core.md` (model table) + this file (section 4 file map) |
+| Operator-visible change (config key, flag, default, status, error message, conditional flow) | `docs/OPERATIONS_MANUAL.md` |
 
 If you add a class → describe it.
 If you add a flag → add it to the config table.

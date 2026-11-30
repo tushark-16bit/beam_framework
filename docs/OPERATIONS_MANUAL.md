@@ -567,7 +567,8 @@ copy into the BigQuery console.
 ## 12. Keeping this manual correct
 
 Update this file in the same change whenever you add or change a config key, a flag, a status, an error
-message or a conditional path. Where the manual and the code disagree, the code wins; fix the manual.
+message or a conditional path. This is enforced: `scripts/check-docs.sh` (Stop hook and the `.githooks/pre-commit`
+hook, enable with `git config core.hooksPath .githooks`) fails the commit when operator-visible code changes without this file. Where the manual and the code disagree, the code wins; fix the manual.
 Source of truth: `docs/modules/*.md` (per-area detail), `CLAUDE.md` §8–§19 (flows), `DATE_SCHEDULING_RULES.md`,
 `BNC_RULES.md`.
 
