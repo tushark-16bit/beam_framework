@@ -400,3 +400,8 @@ Standard namespace convention:
 - `pipeline/rows_out` — total rows written to sink
 - `pipeline/dlq_total` — total DLQ records across all transforms
 - `transform.{name}/rows_dropped_*` — per-transform drops
+
+
+### `validation/ReportValidationEvaluator`
+
+Pure rules for a report's post-validation step: `evaluate(validation, actual, expectedValues)` → `ValidationResult` (`PASS`/`FAIL`/`ERROR`) using exact `BigDecimal` comparison, tolerance (abs, or pct of expected) and a text fallback for `=`/`!=`; `selectRule()` (first matching email rule); `emailTokens(results, html)` and `applyTokens()`. `ERROR` is never a pass. Tests: `ReportValidationEvaluatorTest`.

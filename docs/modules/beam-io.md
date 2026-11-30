@@ -436,3 +436,8 @@ Run with `mvn test`. This is the starting point, not full coverage — the rest 
 ### Worker logging wrapper
 
 Every DoFn `@ProcessElement` in this module calls `WorkerLogging.open(pipelineOptions)` first and `WorkerLogging.close()` in a `finally` (beam-core `context/WorkerLogging`, which attaches/clears the request id and is the single hook for a deployment's own worker-logging setup/teardown). New DoFns must follow the same shape.
+
+
+### Report validation config parsing
+
+`io/config/ReportValidationParser` (package-private) parses a report's `validations`, `email_rules` and `email_templates` strictly; `BigQueryReportRepository` calls it and passes the results to `ReportConfig`. A malformed entry throws `IllegalArgumentException` naming the entry, so the report config load fails. Tests: `ReportValidationParserTest`.

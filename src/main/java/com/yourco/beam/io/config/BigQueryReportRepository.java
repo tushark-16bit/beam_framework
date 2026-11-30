@@ -10,6 +10,8 @@ import com.google.cloud.bigquery.QueryParameterValue;
 import com.yourco.beam.model.email.ReportEmailConfig;
 import com.yourco.beam.model.report.ReportConfig;
 import com.yourco.beam.model.report.ReportDatasourceRef;
+import com.yourco.beam.model.report.ReportEmailRule;
+import com.yourco.beam.model.report.ReportValidation;
 import com.yourco.beam.model.report.ReportOutputConfig;
 import com.yourco.beam.model.report.ReportPreprocessingStep;
 import com.yourco.beam.model.report.ReportTransformStep;
@@ -167,11 +169,16 @@ public final class BigQueryReportRepository {
             List<ReportTransformStep>     transforms    = parseTransforms(root.path("transforms"));
             List<ReportOutputConfig>      outputs       = parseOutputs(root.path("outputs"));
             ReportEmailConfig             email         = parseEmail(root.path("email"));
+            List<ReportValidation>        validations   = ReportValidationParser.parseValidations(root.path("validations"));
+            List<ReportEmailRule>         emailRules    = ReportValidationParser.parseEmailRules(root.path("email_rules"));
+            Map<String, ReportEmailConfig> emailTemplates = ReportValidationParser.parseEmailTemplates(root.path("email_templates"));
             String outputBqTable      = nullIfMissing(root, "output_bq_table");
             String outputBqInputAlias = nullIfMissing(root, "output_bq_input_alias");
 
-            LOG.info("Report config parsed: {} datasource(s), {} preprocessing, {} transform(s), {} output(s){}",
+            LOG.info("Report config parsed: {} datasource(s), {} preprocessing, {} transform(s), {} output(s), "
+                     + "{} validation(s), {} email rule(s){}",
                      datasources.size(), preprocessing.size(), transforms.size(), outputs.size(),
+                     validations.size(), emailRules.size(),
                      outputBqTable != null ? " outputBqTable=" + outputBqTable : "");
 
             return new ReportConfig(reportName, reportSubprocess, periodId, overrideKey,
@@ -179,7 +186,8 @@ public final class BigQueryReportRepository {
                                     outputBqTable, outputBqInputAlias,
                                     BigQuerySourceConfigRepository.parseRunSchedule(root.path("run_details"),
                                         BigQuerySourceConfigRepository.REPORT_RUN_DAY_KEY),
-                                    BigQuerySourceConfigRepository.parseDateParams(root.path("date_params")));
+                                    BigQuerySourceConfigRepository.parseDateParams(root.path("date_params")),
+                                    validations, emailRules, emailTemplates);
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw e;
         } catch (Exception e) {
@@ -268,7 +276,8 @@ public final class BigQueryReportRepository {
             nullIfMissing(node, "subject_template"),
             nullIfMissing(node, "body_template"),
             nullIfMissing(node, "from_address"),
-            node.path("encrypted").asBoolean(false));
+            node.path("encrypted").asBoolean(false),
+            node.path("attach_outputs").asBoolean(true));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

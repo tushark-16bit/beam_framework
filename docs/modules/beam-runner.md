@@ -490,3 +490,8 @@ The shade plugin will include it automatically. No other changes needed.
 ### Worker logging wrapper
 
 Every DoFn `@ProcessElement` in this module calls `WorkerLogging.open(pipelineOptions)` first and `WorkerLogging.close()` in a `finally` (beam-core `context/WorkerLogging`, which attaches/clears the request id and is the single hook for a deployment's own worker-logging setup/teardown). New DoFns must follow the same shape.
+
+
+### Post-report validations
+
+`ReportPipelineFactory` runs `config.validations` after the `RptOutput` rows are written and **before** staged data is cleared (a validation may read a data-source alias). Each query is resolved (alias, standard, `date_params` scoped to the validation name, custom tokens) and run with `BigQueryJobService.queryLastRow`; `ReportValidationEvaluator` compares. `selectEmail()` picks the first matching `email_rules` template, else the default `email` block. The email is sent first; then any failed/errored validation throws `ReportProcessingException(VALIDATION_FAILURE)` and `RptRefer` is set to `FAILED`. Results go to the log and the email only. Reruns redo everything.

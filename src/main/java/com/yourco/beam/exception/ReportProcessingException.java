@@ -26,6 +26,8 @@ public final class ReportProcessingException extends RuntimeException {
         TRANSFORM_FAILURE,
         /** Exporting to GCS/BQ/API, or writing the final output_bq_table, failed. */
         OUTPUT_FAILURE,
+        /** One or more post-report validations failed (the selected email is still sent first). */
+        VALIDATION_FAILURE,
         /** Building or sending the report-completion email failed. */
         EMAIL_FAILURE,
         /** Doesn't match any of the above. */

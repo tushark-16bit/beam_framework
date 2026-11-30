@@ -35,10 +35,18 @@ public final class ReportEmailConfig implements Serializable {
     public final String fromAddress;
     /** Whether this email should be sent encrypted, from {@code encrypted} (default {@code false}). */
     public final boolean encrypted;
+    /** Whether the report's GCS outputs are attached. Default true. */
+    public final boolean attachOutputs;
 
     public ReportEmailConfig(List<String> toList, List<String> ccList,
                              String subjectTemplate, String bodyTemplate,
                              String fromAddress, boolean encrypted) {
+        this(toList, ccList, subjectTemplate, bodyTemplate, fromAddress, encrypted, true);
+    }
+
+    public ReportEmailConfig(List<String> toList, List<String> ccList,
+                             String subjectTemplate, String bodyTemplate,
+                             String fromAddress, boolean encrypted, boolean attachOutputs) {
         this.toList          = Collections.unmodifiableList(toList);
         this.ccList          = ccList != null ? Collections.unmodifiableList(ccList)
                                               : Collections.emptyList();
@@ -46,5 +54,6 @@ public final class ReportEmailConfig implements Serializable {
         this.bodyTemplate    = bodyTemplate    != null ? bodyTemplate    : "";
         this.fromAddress     = fromAddress;
         this.encrypted       = encrypted;
+        this.attachOutputs   = attachOutputs;
     }
 }

@@ -6,7 +6,9 @@ import com.yourco.beam.model.schedule.RunScheduleConfig;
 
 import java.io.Serializable;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Complete configuration for one report run, assembled from the six BigQuery
@@ -89,6 +91,13 @@ public final class ReportConfig implements Serializable {
      */
     public final List<DateParamConfig> dateParams;
 
+    /** Post-report checks ({@code validations}); empty when none. Any failure fails the report. */
+    public final List<ReportValidation> validations;
+    /** Which email template to send for which validation outcome ({@code email_rules}); first match wins. */
+    public final List<ReportEmailRule> emailRules;
+    /** Named email variants ({@code email_templates}) the rules choose from. */
+    public final Map<String, ReportEmailConfig> emailTemplates;
+
     public ReportConfig(String reportName, String reportSubprocess, int periodId,
                         boolean overrideKey,
                         List<ReportDatasourceRef>    datasources,
@@ -115,6 +124,25 @@ public final class ReportConfig implements Serializable {
                         String                       outputBqInputAlias,
                         RunScheduleConfig            runScheduleConfig,
                         List<DateParamConfig>        dateParams) {
+        this(reportName, reportSubprocess, periodId, overrideKey, datasources, preprocessingSteps,
+             transformSteps, outputConfigs, emailConfig, outputBqTable, outputBqInputAlias,
+             runScheduleConfig, dateParams, null, null, null);
+    }
+
+    public ReportConfig(String reportName, String reportSubprocess, int periodId,
+                        boolean overrideKey,
+                        List<ReportDatasourceRef>    datasources,
+                        List<ReportPreprocessingStep> preprocessingSteps,
+                        List<ReportTransformStep>    transformSteps,
+                        List<ReportOutputConfig>     outputConfigs,
+                        ReportEmailConfig            emailConfig,
+                        String                       outputBqTable,
+                        String                       outputBqInputAlias,
+                        RunScheduleConfig            runScheduleConfig,
+                        List<DateParamConfig>        dateParams,
+                        List<ReportValidation>       validations,
+                        List<ReportEmailRule>        emailRules,
+                        Map<String, ReportEmailConfig> emailTemplates) {
         this.reportName         = reportName;
         this.reportSubprocess   = reportSubprocess;
         this.periodId           = periodId;
@@ -130,10 +158,41 @@ public final class ReportConfig implements Serializable {
         this.dateParams         = dateParams != null
                                   ? Collections.unmodifiableList(new java.util.ArrayList<>(dateParams))
                                   : Collections.emptyList();
+        this.validations        = validations != null ? List.copyOf(validations) : List.of();
+        this.emailRules         = emailRules != null ? List.copyOf(emailRules) : List.of();
+        this.emailTemplates     = emailTemplates != null
+                                  ? Collections.unmodifiableMap(new LinkedHashMap<>(emailTemplates)) : Map.of();
+        checkValidationWiring();
+    }
+
+    /** Fails the config load if validations, rules and templates do not line up. */
+    private void checkValidationWiring() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (ReportValidation v : validations) {
+            if (!names.add(v.name)) {
+                throw new IllegalArgumentException("duplicate validation name '" + v.name + "' in report " + reportName);
+            }
+        }
+        if (!emailRules.isEmpty() && validations.isEmpty()) {
+            throw new IllegalArgumentException("email_rules are set but the report has no validations");
+        }
+        for (ReportEmailRule rule : emailRules) {
+            for (String n : rule.when.referencedNames()) {
+                if (!names.contains(n)) {
+                    throw new IllegalArgumentException("email rule '" + rule.name
+                        + "' refers to unknown validation '" + n + "' (defined: " + names + ")");
+                }
+            }
+            if (!emailTemplates.containsKey(rule.template)) {
+                throw new IllegalArgumentException("email rule '" + rule.name
+                    + "' uses unknown template '" + rule.template + "' (defined: " + emailTemplates.keySet() + ")");
+            }
+        }
     }
 
     public boolean hasPreprocessing()   { return !preprocessingSteps.isEmpty(); }
     public boolean hasTransforms()      { return !transformSteps.isEmpty(); }
     public boolean hasEmail()           { return emailConfig != null && !emailConfig.toList.isEmpty(); }
+    public boolean hasValidations()     { return !validations.isEmpty(); }
     public boolean hasOutputBqTable()   { return outputBqTable != null && !outputBqTable.isBlank(); }
 }

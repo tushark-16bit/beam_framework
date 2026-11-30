@@ -12,7 +12,12 @@ import com.yourco.beam.io.email.EmailSendUtility;
 import com.yourco.beam.model.checkpoint.ReportCheckpoint;
 import com.yourco.beam.model.email.EmailAttachment;
 import com.yourco.beam.model.email.EmailParams;
+import com.yourco.beam.model.email.ReportEmailConfig;
 import com.yourco.beam.model.report.ReportConfig;
+import com.yourco.beam.model.report.ReportEmailRule;
+import com.yourco.beam.model.report.ReportValidation;
+import com.yourco.beam.utils.validation.ReportValidationEvaluator;
+import com.yourco.beam.utils.validation.ReportValidationEvaluator.ValidationResult;
 import com.yourco.beam.model.report.ReportDataPlan;
 import com.yourco.beam.model.report.ReportDatasourceRef;
 import com.yourco.beam.model.report.ReportOutputConfig;
@@ -369,19 +374,40 @@ public final class ReportPipelineFactory {
                 reportAdapter.writeOutput(rptId, outptCd, outputDs, null, null, 0.0, null);
             }
 
+            // ── 8b. Post-report validations ───────────────────────────────────
+            // Before the staged data is cleared: a validation query may read a data-source alias.
+            List<ValidationResult> validationResults = List.of();
+            if (config.hasValidations()) {
+                currentReason = ReportProcessingException.Reason.VALIDATION_FAILURE;
+                validationResults = runValidations(config, options, dates, aliasRegistry);
+            }
+
             // ── 9. Clear staged data ──────────────────────────────────────────
             reportAdapter.clearStagedData(rptId);
             LOG.info("Staged data cleared for rpt_id={}", rptId);
 
-            // ── 10. Send email (GCS outputs only, as attachments) ─────────────
+            // ── 10. Send email: the rule-selected template, else the default `email` block ──
             currentReason = ReportProcessingException.Reason.EMAIL_FAILURE;
-            if (config.hasEmail()) {
-                List<ExportedFile> attachments = outputResults.stream()
-                    .filter(ReportOutputSinkRouter.OutputResult::hasAttachment)
-                    .map(r -> new ExportedFile(r.destination(), r.fileName(), r.contentType(),
-                        config.reportName + "_" + dates.periodId))
-                    .toList();
-                sendEmail(config, dates, attachments);
+            ReportEmailConfig emailToSend = selectEmail(config, validationResults);
+            if (emailToSend != null) {
+                List<ExportedFile> attachments = !emailToSend.attachOutputs ? List.<ExportedFile>of()
+                    : outputResults.stream()
+                        .filter(ReportOutputSinkRouter.OutputResult::hasAttachment)
+                        .map(r -> new ExportedFile(r.destination(), r.fileName(), r.contentType(),
+                            config.reportName + "_" + dates.periodId))
+                        .toList();
+                sendEmail(emailToSend, config, dates, attachments, validationResults);
+            }
+
+            // ── 10b. A failed validation fails the report — after its email went out ──
+            if (ReportValidationEvaluator.anyFailed(validationResults)) {
+                List<String> failed = ReportValidationEvaluator.failedNames(validationResults);
+                throw new ReportProcessingException(ReportProcessingException.Reason.VALIDATION_FAILURE,
+                    reportName, reportSubprocess, periodId,
+                    failed.size() + " of " + validationResults.size() + " validation(s) failed: " + failed
+                    + " — " + validationResults.stream().filter(r -> !r.passed())
+                        .map(r -> r.name() + ": " + r.message()).collect(java.util.stream.Collectors.joining("; ")),
+                    null);
             }
 
             // ── 11. RptRefer: COMPLETED ───────────────────────────────────────
@@ -608,16 +634,35 @@ public final class ReportPipelineFactory {
         LOG.info("Final report written to {}", config.outputBqTable);
     }
 
-    private void sendEmail(ReportConfig config, RunDates dates,
-                           List<ExportedFile> exportedFiles) {
+    /**
+     * The email to send: the first {@code email_rules} entry whose condition matches the validation
+     * outcomes, else the default {@code email} block (null = no email). Logs which one was chosen.
+     */
+    private static ReportEmailConfig selectEmail(ReportConfig config, List<ValidationResult> results) {
+        if (config.hasValidations() && !config.emailRules.isEmpty()) {
+            ReportEmailRule rule = ReportValidationEvaluator.selectRule(config.emailRules, results);
+            if (rule != null) {
+                LOG.info("Email rule '{}' matched → template '{}'", rule.name, rule.template);
+                return config.emailTemplates.get(rule.template);
+            }
+            LOG.info("No email rule matched — using the default email block{}",
+                     config.hasEmail() ? "" : " (none configured: no email will be sent)");
+        }
+        return config.hasEmail() ? config.emailConfig : null;
+    }
+
+    private void sendEmail(ReportEmailConfig email, ReportConfig config, RunDates dates,
+                           List<ExportedFile> exportedFiles, List<ValidationResult> results) {
         if (emailUtility == null) {
             LOG.warn("No EmailSendUtility available (none injected, none configured in EmailSendUtilities.create()) — "
                      + "skipping report-completion email for report={}", config.reportName);
             return;
         }
 
-        String subject = resolveEmailTokens(config.emailConfig.subjectTemplate, config, dates);
-        String body    = resolveEmailTokens(config.emailConfig.bodyTemplate,    config, dates);
+        String subject = resolveEmailTokens(email.subjectTemplate, config, dates,
+                                            ReportValidationEvaluator.emailTokens(results, false));
+        String body    = resolveEmailTokens(email.bodyTemplate,    config, dates,
+                                            ReportValidationEvaluator.emailTokens(results, true));
 
         List<EmailAttachment> attachments = new ArrayList<>();
         for (ExportedFile file : exportedFiles) {
@@ -633,10 +678,50 @@ public final class ReportPipelineFactory {
         }
 
         EmailParams emailParams = emailUtility.SetEmailParams(
-            config.emailConfig.fromAddress, subject,
-            config.emailConfig.toList, config.emailConfig.ccList,
-            config.emailConfig.encrypted);
+            email.fromAddress, subject, email.toList, email.ccList, email.encrypted);
         emailUtility.CreateEmailRequest(emailParams, body, attachments);
+    }
+
+    /**
+     * Runs every configured validation. A validation that cannot run (bad SQL, no row, NULL,
+     * non-numeric) is recorded as ERROR — never a pass — and the others still run.
+     */
+    private List<ValidationResult> runValidations(ReportConfig config, FrameworkOptions options,
+                                                  RunDates dates, Map<String, String> aliasRegistry) {
+        LOG.info("Running {} validation(s)", config.validations.size());
+        List<ValidationResult> results = new ArrayList<>();
+        for (ReportValidation v : config.validations) {
+            ValidationResult r;
+            try {
+                String actual = scalar(v.query, v.name, config, options, dates, aliasRegistry);
+                List<String> expected = new ArrayList<>();
+                for (ReportValidation.ValueSource src : v.expected) {
+                    expected.add(src.isQuery()
+                        ? scalar(src.query, v.name, config, options, dates, aliasRegistry)
+                        : QueryParameterResolver.resolve(src.literal, null, options, dates,
+                                                         config.dateParams, v.name));
+                }
+                r = ReportValidationEvaluator.evaluate(v, actual, expected);
+            } catch (Exception e) {
+                r = ReportValidationEvaluator.error(v.name, "validation could not be run: " + e.getMessage());
+            }
+            if (r.passed()) {
+                LOG.info("Validation '{}': PASS — {}", r.name(), r.message());
+            } else {
+                LOG.warn("Validation '{}': {} — {}", r.name(), r.status(), r.message());
+            }
+            results.add(r);
+        }
+        return results;
+    }
+
+    /** Runs a one-value query (alias + standard + custom tokens resolved); the last row's first column. */
+    private String scalar(String query, String scope, ReportConfig config, FrameworkOptions options,
+                          RunDates dates, Map<String, String> aliasRegistry) {
+        String sql = resolveAliasTokens(query, aliasRegistry);
+        sql = QueryParameterResolver.resolve(sql, null, options, dates, config.dateParams, scope);
+        BigQueryJobService.ResultRow row = bqJobService.queryLastRow(sql, null);
+        return row == null || row.values().isEmpty() ? null : row.values().get(0);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -658,10 +743,10 @@ public final class ReportPipelineFactory {
         return result;
     }
 
-    private static String resolveEmailTokens(String template, ReportConfig config,
-                                              RunDates dates) {
+    private static String resolveEmailTokens(String template, ReportConfig config, RunDates dates,
+                                             Map<String, String> validationTokens) {
         if (template == null) return "";
-        return template
+        return ReportValidationEvaluator.applyTokens(template, validationTokens)
             .replace("{reportName}",       config.reportName)
             .replace("{reportSubprocess}", config.reportSubprocess)
             .replace("{periodId}",         String.valueOf(dates.periodId))

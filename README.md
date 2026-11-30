@@ -749,3 +749,8 @@ Configured once in the root `pom.xml` (versions in properties, rules in `config/
 | pmd (+cpd) | report only | `config/pmd-ruleset.xml` correctness rules + copy/paste detection |
 
 Report-only tools never fail the build yet; set `failOnViolation=true` (checkstyle/pmd) / remove `failOnError=false` (spotbugs) once their baseline is clean.
+
+
+### Report validations
+
+A report can check its results (`validations`) and choose the email by outcome (`email_rules` → `email_templates`, with `and`/`or`/`not` and per-validation `fail`/`pass`). A failed validation fails the report after its email is sent. See `docs/OPERATIONS_MANUAL.md` §8.6.

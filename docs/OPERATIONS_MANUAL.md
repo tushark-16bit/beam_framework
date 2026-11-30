@@ -5,7 +5,8 @@ must give it, what is optional, which paths depend on conditions, how to check a
 error. For how the code works inside, see `CLAUDE.md` and `WALKTHROUGH.md`. The rules for dates are in
 `DATE_SCHEDULING_RULES.md` and for Balance & Control in `BNC_RULES.md`.
 
-> **Status:** first edition, written from the code. Anything not yet built is marked **(planned)**.
+> **Status:** first edition, written from the code. Anything not yet built is marked **(planned)**
+> (currently nothing).
 > When config keys or error messages change, update this file in the same change (see §12).
 
 ---
@@ -332,14 +333,95 @@ not failed.**
 ```
 schedule ─► already COMPLETED? (skip unless --manualOverrun) ─► RptRefer LOADING
  ─► preprocessing ─► required sources COMPLETED? ─► stage rows ─► transform steps
- ─► exports ─► RptOutput rows, staging cleared ─► email ─► RptRefer COMPLETED  (or FAILED)
+
+ ─► exports ─► RptOutput rows ─► VALIDATIONS (if configured) ─► staging cleared
+ ─► email (rule-selected template, else default) ─► any validation failed? RptRefer FAILED : COMPLETED
 ```
 Failure reasons (`ReportProcessingException.reason`): `CONFIG_NOT_FOUND`, `PREPROCESSING_FAILURE`,
-`DATASOURCE_UNAVAILABLE`, `STAGING_FAILURE`, `TRANSFORM_FAILURE`, `OUTPUT_FAILURE`, `EMAIL_FAILURE`, `UNKNOWN`.
+`DATASOURCE_UNAVAILABLE`, `STAGING_FAILURE`, `TRANSFORM_FAILURE`, `OUTPUT_FAILURE`, `VALIDATION_FAILURE`,
+`EMAIL_FAILURE`, `UNKNOWN`.
 
-### 8.6 Report validations and conditional email templates — **(planned)**
-Optional checks on report results (greater/less than expected) that pick a different email. Not built yet;
-design pending.
+### 8.6 Report validations and conditional email
+
+Optional. After the outputs are written the report can check its results and choose the email to send
+from the outcome. **A failed validation fails the report** (`RptRefer` = `FAILED`,
+reason `VALIDATION_FAILURE`), but the selected email is sent first. With no `validations` block nothing
+changes.
+
+```json
+"validations": [
+  {"name": "total_ok",  "query": "SELECT SUM(total) FROM {summary}",
+   "operator": ">=", "expected": 1000000, "tolerance": {"abs": 0.01}},
+  {"name": "ties_to_ctl", "query": "SELECT SUM(total) FROM {summary}",
+   "operator": "=", "expected": {"query": "SELECT control_total FROM `p.d.control` WHERE per = {periodId}"},
+   "tolerance": {"pct": 0.1}},
+  {"name": "rows_in_range", "query": "SELECT COUNT(*) FROM {summary}",
+   "operator": "BETWEEN", "expected": [900, 1100]}
+],
+"email_rules": [
+  {"name": "all_good", "when": "ALL_PASS",                                  "template": "ok"},
+  {"name": "total_break", "when": {"fail": "total_ok"},                     "template": "break"},
+  {"name": "mixed", "when": {"and": [{"fail": "ties_to_ctl"}, {"pass": "rows_in_range"}]}, "template": "break"},
+  {"name": "anything_else", "when": "DEFAULT",                              "template": "generic_fail"}
+],
+"email_templates": {
+  "ok":    {"to_list": ["ops@x.com"], "subject_template": "Recon OK {periodId}", "body_template": "All checks passed.", "attach_outputs": false},
+  "break": {"to_list": ["ops@x.com"], "cc_list": ["lead@x.com"],
+            "subject_template": "RECON BREAK {periodId}: {total_ok.actual} vs {total_ok.expected}",
+            "body_template": "{validation.summary}", "attach_outputs": true},
+  "generic_fail": {"to_list": ["ops@x.com"], "subject_template": "Report {periodId}: {validation.failed} failed", "body_template": "{validation.summary}"}
+}
+```
+
+**A validation** (`name`, `query`, `operator`, `expected`; `tolerance` optional)
+- `name`: letters, digits, `_`, starts with a letter, unique; `validation` is reserved.
+- `query`: returns **one value** (the first column of the last row). It may use report aliases
+  (`{summary}`, or a data-source alias), the standard tokens, `date_params` (an entry's `apply_to` can name
+  the validation) and custom tokens. It runs **before staged data is cleared**, so it can read a data-source
+  alias directly.
+- `operator`: `=`, `!=`, `>`, `>=`, `<`, `<=` or `BETWEEN` (names `EQ NE GT GE LT LE` also work).
+- `expected`: a **literal** (`1000000`, `"OK"`, or a token such as `"{controlTotal}"`), a **query**
+  (`{"query": "SELECT …"}`, same one-value rule), or for `BETWEEN` a two-item list `[low, high]` whose items
+  may each be a literal or a query.
+- `tolerance`: `{"abs": n}` **or** `{"pct": n}` (percent of the expected value), never both, never negative.
+  It widens the pass region: `=` ±tol, `!=` outside ±tol, `>=` allows `expected − tol`, `<=` allows
+  `expected + tol`, `BETWEEN` widens both ends. Not allowed with `>` or `<`.
+- Numbers compare exactly. `=` / `!=` fall back to a text comparison if either side is not a number; every
+  other operator needs numbers.
+
+**Outcomes:** `PASS`, `FAIL`, or `ERROR`. `ERROR` = the validation could not be evaluated (query failed, no
+row, NULL, not a number where one is needed). **`ERROR` counts as failed everywhere** (never a pass), and
+the other validations still run.
+
+**Email rules** — tried in order, **first match wins**. `when` is:
+
+| Form | Meaning |
+|---|---|
+| `"ALL_PASS"` / `"ANY_FAIL"` / `"DEFAULT"` | every validation passed / at least one failed / always true |
+| `{"fail": "a"}` / `{"pass": "a"}` | that one validation failed / passed |
+| `{"any_fail": ["a","b"]}` | at least one of the named validations failed (empty list = all) |
+| `{"all_pass": [...]}`, `{"any_pass": [...]}`, `{"all_fail": [...]}` | same idea; empty list = all validations |
+| `{"and": [c1, c2, …]}`, `{"or": [c1, c2, …]}`, `{"not": c}` | combine any of the above, nested as deep as you like |
+
+If no rule matches, the report's normal `email` block is used (no `email` block = no email). Each rule names a
+template from `email_templates`; a template has the same fields as `email` plus `attach_outputs`
+(default `true`; `false` sends the email without the files).
+
+**Email tokens** (subject and body, in addition to the usual ones): `{<name>.actual}`, `{<name>.expected}`,
+`{<name>.status}` (`PASS`/`FAIL`/`ERROR`), `{<name>.message}`; `{validation.status}` (`ALL_PASS` or
+`ANY_FAIL`), `{validation.failed}` (comma list), `{validation.summary}` (one line per validation; in the
+body lines are separated by `<br/>`). Values are HTML-escaped in the body.
+
+**Where to read the results:** the driver/worker log (one line per validation, the rule that matched, and
+the failure message) and the email. Results are not stored in a table.
+
+**Reruns:** a rerun (`--manualOverrun`, or any rerun of a `FAILED` report) executes everything again:
+validations are re-evaluated and the matching email is sent again.
+
+**Config is checked when it loads.** These fail the load with a message naming the entry: a bad operator or
+name, a missing `expected`, `BETWEEN` without two values, tolerance on `>`/`<` or both `abs` and `pct`,
+duplicate validation names, an `email_rules` entry that names an unknown validation or template, `email_rules`
+without any `validations`, a template without `to_list`, a `when` that is not one of the forms above.
 
 ---
 
@@ -406,6 +488,7 @@ Surfaces as `DataSourceDownloadException(INVALID_INPUT)` / `PipelineException(CO
 | `date_params is not valid JSON` / `must be a JSON array of objects` | bad `date_params` | fix; each entry needs `token`, `source`; bad format/case/source fails the load |
 | `bq_settings.storage_options.page_size '…' is not a whole number` | | use 1–1000 |
 | `Unknown sink_type 'X' … expected GCS, BQ, or API` | report output | fix |
+| `validation '…' …` / `email rule '…' …` / `email_templates.… needs a non-empty to_list` / `Unknown 'when' …` | invalid `validations`, `email_rules` or `email_templates` (§8.6 lists what is checked) | fix the named entry |
 | `bnc.variance_allowed '…' is not a number` (or negative), or an unknown `bnc` type | strict parsing | fix the `bnc` object |
 | `--datasourceName is required for DATA_SOURCE_DOWNLOAD` / `--reportName is required for PIPELINE` | missing flag | pass it |
 
@@ -453,6 +536,7 @@ copy into the BigQuery console.
 | `STAGING_FAILURE` | copying source pages into `RptStageDa` failed | check `DaRec` has rows for that `da_id` |
 | `TRANSFORM_FAILURE` | a step's SQL failed | the failing step and resolved SQL are in the log; check aliases and `JSON_VALUE` keys (FILE = letters) |
 | `OUTPUT_FAILURE` | an export failed, or `bq_sink_table is required for BQ output` / `api_endpoint is required for API output` | fix the `outputs` entry |
+| `VALIDATION_FAILURE` | one or more `validations` failed or errored. The report is `FAILED` **after** its email was sent. The message lists each failing validation with the comparison, e.g. `950 >= 1000 does not hold`; `ERROR` entries say why they could not be evaluated | fix the data or the expectation; rerun |
 | `EMAIL_FAILURE` | the email could not be built or sent, e.g. no file matching `reportName_periodId` in the output folder | check the export wrote the file and the name contains the stem |
 | email silently not sent | no `EmailSendUtility` configured (a WARN is logged) | configure it |
 | report not run, no `RptRefer` row | schedule outcome other than `ELIGIBLE`, or already `COMPLETED` | §5.2; `--manualOverrun` for the latter |
@@ -475,7 +559,8 @@ copy into the BigQuery console.
 2. Aliases used in SQL are declared; FILE columns referenced by letter.
 3. `outputs` have the keys their `sink_type` needs; `gcs_path` ends with `/`.
 4. `email.to_list` set; an email implementation is configured in the deployment.
-5. Dry run on a past date: `--runDate=<eligible date>` (and `--manualOverrun=true` if it already ran).
+5. If `validations` are set: run each validation query (and each `expected` query) by hand with the tokens substituted and confirm it returns one value; every `email_rules` template exists.
+6. Dry run on a past date: `--runDate=<eligible date>` (and `--manualOverrun=true` if it already ran).
 
 ---
 

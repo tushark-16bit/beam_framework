@@ -317,10 +317,17 @@ sequenceDiagram
     end
 
     rect rgb(255, 235, 210)
-        Note over RPF,RptAdapter: Phase 7 — Write RptOutput + clear staged data
+        Note over RPF,RptAdapter: Phase 7 — Write RptOutput, validate, clear staged data
         loop each ReportOutputConfig
             RPF->>RptAdapter: writeOutput(rpt_id, outptCd, outputDs, lineReferCd, schedTx, balAm, rptTypeCd)
             RptAdapter->>DataBQ: INSERT INTO RptOutput (vsn_no = MAX(vsn_no)+1)
+        end
+        opt report config has validations (before staged data is cleared)
+            loop each validation
+                RPF->>BQJob: queryLastRow(validation query) [+ expected query]
+                BQJob->>DataBQ: run query → one value
+                RPF->>RPF: ReportValidationEvaluator.evaluate → PASS / FAIL / ERROR (ERROR counts as failed)
+            end
         end
         RPF->>RptAdapter: clearStagedData(rpt_id)
         RptAdapter->>DataBQ: DELETE FROM RptStageDa WHERE map_id IN (SELECT map_id FROM RptDaMap WHERE rpt_id=?)
@@ -328,8 +335,9 @@ sequenceDiagram
 
     rect rgb(220, 245, 255)
         Note over RPF,EmailUtil: Phase 8 — Email (optional; skipped with a warning if no EmailSendUtility is available)
-        opt hasEmail and emailUtility != null
-            loop each exported GCS file
+        RPF->>RPF: selectEmail — first matching email_rules template, else the default email block
+        opt an email was selected and emailUtility != null
+            loop each exported GCS file (only if the template's attach_outputs is true)
                 RPF->>EmailUtil: FetchFileFromGcs(gcsUri)
                 EmailUtil->>GCS: read object
                 GCS-->>EmailUtil: bytes
@@ -341,7 +349,11 @@ sequenceDiagram
         end
     end
 
-    RPF->>RptAdapter: updateStatus(rpt_id, COMPLETED) or updateStatus(rpt_id, FAILED)
+    alt any validation FAILED/ERROR
+        RPF->>RptAdapter: updateStatus(rpt_id, FAILED) — throws ReportProcessingException(VALIDATION_FAILURE) after the email was sent
+    else
+        RPF->>RptAdapter: updateStatus(rpt_id, COMPLETED) or updateStatus(rpt_id, FAILED) on any other error
+    end
 ```
 
 ### 6b. ExampleWorkflow — key-value BigQueryParameterAdapter pattern

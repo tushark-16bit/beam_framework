@@ -262,3 +262,8 @@ beam-runner → beam-core, beam-io, beam-transforms, beam-utils
 ### Worker logging wrapper
 
 Every DoFn `@ProcessElement` in this module calls `WorkerLogging.open(pipelineOptions)` first and `WorkerLogging.close()` in a `finally` (beam-core `context/WorkerLogging`, which attaches/clears the request id and is the single hook for a deployment's own worker-logging setup/teardown). New DoFns must follow the same shape.
+
+
+### Report validations (`model/report`)
+
+`ReportValidation` (name, one-value query, operator `= != > >= < <= BETWEEN`, `expected` literal/query/[low,high], tolerance `abs`|`pct`), `ValidationCondition` (serializable tree for `email_rules[].when`: ALWAYS, PASS/FAIL, ANY_FAIL/ALL_PASS/ANY_PASS/ALL_FAIL, AND/OR/NOT), `ReportEmailRule` (when → template). `ReportConfig` carries `validations`, `emailRules`, `emailTemplates` and fails the load if a rule names an unknown validation/template, rules exist without validations, or validation names repeat. `ReportEmailConfig` gains `attachOutputs`. `ReportProcessingException.Reason.VALIDATION_FAILURE` added. Operator reference: `docs/OPERATIONS_MANUAL.md` §8.6.

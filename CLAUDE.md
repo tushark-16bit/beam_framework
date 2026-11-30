@@ -254,7 +254,7 @@ model/schedule/RunDates.java                   The dates one eligible source/rep
                                        calculated, never required on the CLI for a scheduled item — DaRefer/RptRefer per_id.
 
 -- REPORT_PROCESSING models --
-model/report/ReportConfig.java               Full report config assembled from parameter_store nested JSON blob. periodId is int (the
+model/report/ReportConfig.java               Full report config assembled from parameter_store nested JSON blob (incl. validations / emailRules / emailTemplates; the constructor fails the load when rules name an unknown validation or template, rules exist without validations, or validation names repeat). periodId is int (the
                                        --periodId it was fetched with; ReportPipelineFactory uses RunDates.periodId instead).
                                        runScheduleConfig from the optional "run_details" object (RunScheduleConfig.none() if absent).
 model/report/ReportDataPlan.java             Serializable per-data-source plan of which source periods a report must find COMPLETED (validate) and which it reads (stage): none recorded → the report's own period; finer data source (D7) → every source period inside the report period; lookback → validate the whole range, stage only the report's own period. Built in the driver JVM by ReportPipelineFactory.resolveDataPlan() and carried to the worker in ReportRunDoFn.
@@ -262,7 +262,10 @@ model/report/ReportDatasourceRef.java        Required DS for a report + transfor
 model/report/ReportPreprocessingStep.java    Pre-run step: BQ_QUERY or API_ENRICHMENT.
 model/report/ReportTransformStep.java        One BQ query in the chain: inputAlias → outputAlias.
 model/report/ReportOutputConfig.java         File output: CSV/JSON, GCS path, prefix, suffix.
-model/email/ReportEmailConfig.java          Email: to, cc, subject/body templates with tokens, fromAddress (from_address key), encrypted (default false).
+model/report/ReportValidation.java           One post-report check (`validations[]`): name, query (one value), operator (= != > >= < <= BETWEEN), expected (literal | {query} | [low, high]), tolerance abs|pct (not with > <). Strict at construction.
+model/report/ValidationCondition.java        Serializable condition tree over validation outcomes (`email_rules[].when`): ALWAYS, PASS/FAIL(name), ANY_FAIL/ALL_PASS/ANY_PASS/ALL_FAIL(names, empty = all), AND/OR/NOT. ERROR counts as failed. matches(Map<name,passed>).
+model/report/ReportEmailRule.java            One `email_rules[]` entry: name, `when` (ValidationCondition), template name. First match wins.
+model/email/ReportEmailConfig.java          Email: to, cc, subject/body templates with tokens, fromAddress (from_address key), encrypted (default false), attachOutputs (attach_outputs, default true). Used for the default `email` block and for every `email_templates` entry.
 model/email/EmailParams.java                Sender/recipient envelope for EmailSendUtility: fromEmailAddress, subject, toList, ccList, encryptedOrNot. Built by SetEmailParams(), passed into CreateEmailRequest().
 model/email/EmailAttachment.java            EmailSendUtility's attachment shape: fileName, content (InputStream), type (MIME string). Distinct from io/email/EmailAttachment.java (the older ReportEmailAdapter's shape) — never import both unqualified in the same file.
 model/checkpoint/ReportCheckpoint.java           RptRefer row: rptId, rptNm, perId (int), rptDs, staCd, creatTs, lstUpdtTs. sta_cd: LOADING → COMPLETED / FAILED.
@@ -272,7 +275,7 @@ model/checkpoint/RptOutput.java                  RptOutput row: outptCd, rptDt, 
 model/pipeline/PipelineRunConfig.java          Per-datasource runtime config from parameter_store. Replaces FrameworkOptions flags for source, sink, transforms, and retry/DLQ. Typed getters (getSourceType, getSinkType, getTransformChain, getPiiFields, getRetryPolicy, getDeadLetterSink, etc.) + generic get(key)/get(key, default) escape hatch. Calendar (--calendarName) and per-source failure email (SourceFailureEmailConfig) are configured elsewhere, not here.
 
 exception/DataSourceDownloadException.java  Thrown for a DATA_SOURCE_DOWNLOAD failure. Reason enum: FILE_NOT_FOUND, INVALID_INPUT, CONNECTIVITY_FAILURE, JOB_FAILURE, UNKNOWN. Carries datasourceName/subprocessName/periodId. Thrown from DataSourcePipelineFactory (config/graph-assembly and submission failures, synchronous in the driver JVM) and from DataSourceStatusChecker.checkSingle() (the optional, non-blocking STATUS_CHECK diagnostic only). A worker-side finalize failure (PostDownloadFinalizeTransform) never becomes this exception — main() has already returned by the time the worker runs (see beam-runner/Main.java).
-exception/ReportProcessingException.java    Thrown for a REPORT_PROCESSING failure. Reason enum: CONFIG_NOT_FOUND, PREPROCESSING_FAILURE, DATASOURCE_UNAVAILABLE, STAGING_FAILURE, TRANSFORM_FAILURE, OUTPUT_FAILURE, EMAIL_FAILURE, UNKNOWN. Carries reportName/reportSubprocess/periodId. Thrown from ReportPipelineFactory.execute(), which tracks which of its own phases was running and wraps with the matching Reason. Caught inside ReportFinalizeTransform's worker DoFn when the report step runs as part of PIPELINE.
+exception/ReportProcessingException.java    Thrown for a REPORT_PROCESSING failure. Reason enum: CONFIG_NOT_FOUND, PREPROCESSING_FAILURE, DATASOURCE_UNAVAILABLE, STAGING_FAILURE, TRANSFORM_FAILURE, OUTPUT_FAILURE, VALIDATION_FAILURE, EMAIL_FAILURE, UNKNOWN. Carries reportName/reportSubprocess/periodId. Thrown from ReportPipelineFactory.execute(), which tracks which of its own phases was running and wraps with the matching Reason. Caught inside ReportFinalizeTransform's worker DoFn when the report step runs as part of PIPELINE.
 exception/PipelineException.java            Thrown for a PIPELINE failure that isn't already a DataSourceDownloadException or ReportProcessingException. Reason enum: CONFIGURATION_ERROR, CONFIG_NOT_FOUND, ABORTED_REQUIRED_DATASOURCE, DATASOURCE_PHASE_FAILURE, REPORT_PHASE_FAILURE, UNKNOWN. CONFIGURATION_ERROR/CONFIG_NOT_FOUND are thrown synchronously by PipelineSequenceFactory.execute() (driver JVM, before submission). ABORTED_REQUIRED_DATASOURCE is thrown worker-side, from ReportFinalizeTransform's ReportRunDoFn — a one-shot check (no retry, no timeout) run only after Wait.on() confirms every batched datasource branch reached a terminal state.
 ```
 
@@ -366,6 +369,7 @@ config/BigQuerySourceConfigRepository.java Queries parameter_store for DATA_SOUR
                                            toFileConfig() also parses file_date_pattern into FileSourceConfig.fileDatePattern.
 
 util/JsonUtils.java                   Row → JSON with correct type handling.
+config/ReportValidationParser.java    Package-private strict parser for a report's `validations`, `email_rules` (`when` string shortcuts or one-key objects: pass/fail/any_fail/all_pass/any_pass/all_fail/and/or/not) and `email_templates`. Any malformed entry throws IllegalArgumentException (config load fails). 14 tests in ReportValidationParserTest.
 util/GcsFileMatcher.java              Pure name matching for report output lookup: pick(candidates, expectedName, stem, extension) → exact name, else newest file containing the stem and ending in the extension; null if none. 3 tests in GcsFileMatcherTest.
 util/FileHeaderLegend.java            Helpers for the FILE-source column-letter storage convention: wrapLegend()/isMarkerWrapped()/
                                        unwrapLegend() thread a header-legend content object through the same PCollection<Row> as
@@ -423,6 +427,7 @@ date/RunDateCalculator.java Finance Automation scheduling rules — CONTRACT: DA
                              RunDateCalculatorTest (65 tests) exercises. All call sites run in the driver JVM:
                              DataSourcePipelineFactory (per source), ReportPipelineFactory.execute(options),
                              PipelineSequenceFactory (report half, carried to the worker).
+validation/ReportValidationEvaluator.java Pure rules of a report's post-validation step: evaluate(validation, actual, expected values) → ValidationResult(PASS|FAIL|ERROR) with exact BigDecimal comparison, tolerance (abs, or pct of expected) and text fallback for =/!=; selectRule() (first matching email rule); emailTokens(results, html) / applyTokens(). ERROR is never a pass. 15 tests in ReportValidationEvaluatorTest.
 validation/BncEvaluator.java Pure Balance & Control comparison rules (BNC_RULES.md Part 1 C/F/K): count = fmt0 (0 decimals, HALF_EVEN) compared as text; amount PASS iff abs(src−dst) ≤ V + 0.001 (query sources) or ≤ V (Excel), in BigDecimal so boundaries are exact; Excel count 0 → FAIL; SQL status PASS iff upper(bncstatus) contains SUCCESS; COUNT_ONLY ignores the amount; error() is a FAIL (no ERROR status), skipped() a SKIP. Results carry the legacy sentence ("Status: Matched, Source Count: …"). 20 tests in BncEvaluatorTest.
 query/JsonRowFlattener.java Pure SQL builder that turns a report's staged data (one JSON object per row in stage_ds_json_tx) into an ordinary table: keysQuery() lists the distinct top-level keys (first-seen order, JSON_KEYS depth 1), selectSql() makes one STRING column per key (JSON_VALUE, nested values as JSON text via JSON_QUERY, JSON null → NULL). Column names sanitised to [A-Za-z0-9_] and made unique case-insensitively. Used by ReportPipelineFactory.flattenStaged() so a CSV/JSON output (or output_bq_table) that reads a data source alias directly has the keys as header and the values in the columns. FILE sources are keyed A, B, … so their header is the letter.
 date/BusinessCalendar.java  @FunctionalInterface isBusinessDay(LocalDate) — one calendar (weekends + holidays). All WD
@@ -541,6 +546,15 @@ report/ReportPipelineFactory.java REPORT_PROCESSING (BQ-configured): driver-JVM 
                                 output routing, email) unchanged either way, and throws ReportProcessingException
                                 with the Reason matching whichever phase actually failed — tracked via a local
                                 currentReason variable updated right before each phase runs, not a generic catch-all.
+                                Post-report validations (optional, `validations` in the report config): after the RptOutput
+                                rows and BEFORE staged data is cleared (a validation may read a data-source alias), runValidations()
+                                runs each validation query (+ any `expected` query) via BigQueryJobService.queryLastRow — alias, standard,
+                                date_params (scope = validation name) and custom tokens resolved — and ReportValidationEvaluator
+                                compares; a validation that cannot run is ERROR (counts as failed), the others still run. selectEmail()
+                                then picks the first matching `email_rules` template, else the default `email` block (none = no email);
+                                the template's attach_outputs decides whether files are attached; validation tokens fill the subject/body.
+                                After the email is sent, any failed/errored validation throws ReportProcessingException(VALIDATION_FAILURE)
+                                → RptRefer FAILED. Results go to the log and the email only (no table). Reruns redo everything.
 datasource/SourceTransformChainAssembler.java Assembles LOOKUP/GROUP_BY/SORT_BY per source; loads lookup views.
 notification/SmtpReportEmailAdapter.java SMTP impl of ReportEmailAdapter. MimeMultipart for attachments.
 report/ReportFinalizeTransform.java Wires the REPORT_PROCESSING step of a PIPELINE run onto the SAME batched pipeline
@@ -899,18 +913,25 @@ Main.runReportProcessing(options)
     │       ├─ BigQueryJobService.exportToCsv() or exportToJson()
     │       └─ record ExportedFile(gcsUri, fileName, contentType)
     │
-    ├─ Phase 6: Write RptOutput rows + clear staged data
-    │   ├─ BigQueryReportCheckpointAdapter.writeOutput(rptId, outptCd, outputDs, ...) per output
-    │   └─ BigQueryReportCheckpointAdapter.clearStagedData(rptId)  → DELETE FROM RptStageDa WHERE map_id IN (...)
+    ├─ Phase 6: Write RptOutput rows
+    │   └─ BigQueryReportCheckpointAdapter.writeOutput(rptId, outptCd, outputDs, ...) per output
+    │
+    ├─ Phase 6b: Validations (optional — `validations` in the report config; before staged data is cleared)
+    │   └─ for each validation: run its query (+ `expected` query) → ReportValidationEvaluator.evaluate → PASS / FAIL / ERROR
+    │      (ERROR = could not be evaluated, counts as failed; the rest still run; results are logged)
+    │   then BigQueryReportCheckpointAdapter.clearStagedData(rptId)  → DELETE FROM RptStageDa WHERE map_id IN (...)
     │
     ├─ Phase 7: Email (optional; skipped with a warning if no EmailSendUtility is available)
-    │   ├─ resolve subject/body templates ({reportName}, {periodId}, etc.)
+    │   ├─ choose the email: first matching `email_rules` template, else the default `email` block (none = no email)
+    │   ├─ resolve subject/body templates ({reportName}, {periodId}, validation tokens {name.actual} … {validation.summary})
     │   ├─ emailUtility.FetchFileFromGcsByPrefix(outputDir, fileName, stem=reportName_periodId, ext) for each exported file (finds the file even when its stored name has an extra prefix) → EmailAttachment
     │   ├─ emailUtility.SetEmailParams(fromAddress, subject, toList, ccList, encrypted) → EmailParams
     │   └─ emailUtility.CreateEmailRequest(emailParams, body, attachments)
     │
+    ├─ any validation failed/errored → ReportProcessingException(VALIDATION_FAILURE), after the email above was sent
+    │
     └─ BigQueryReportCheckpointAdapter.updateStatus(rptId, COMPLETED)
-       or updateStatus(rptId, FAILED) if any phase threw
+       or updateStatus(rptId, FAILED) if any phase threw (including VALIDATION_FAILURE)
 ```
 
 **When PIPELINE runs this same factory, it runs on a worker, not the driver JVM.** `execute(options)`
@@ -1067,6 +1088,10 @@ to `BigQuerySourceTransform`'s own name-only preview-query fallback.
                    "from_address": "pipeline-alerts@example.com", "encrypted": false},
   "output_bq_table":       "project.dataset.daily_trades_report",
   "output_bq_input_alias": "summary",
+  "validations":  [{"name": "total_ok", "query": "SELECT SUM(total) FROM {summary}", "operator": ">=", "expected": 1000000, "tolerance": {"abs": 0.01}}],
+  "email_rules":  [{"name": "brk", "when": {"fail": "total_ok"}, "template": "break"}, {"when": "DEFAULT", "template": "ok"}],
+  "email_templates": {"break": {"to_list": ["ops@example.com"], "subject_template": "BREAK {total_ok.actual} vs {total_ok.expected}", "body_template": "{validation.summary}"},
+                      "ok":    {"to_list": ["ops@example.com"], "subject_template": "OK {periodId}", "attach_outputs": false}},
   "date_params":  [{"token": "{periodLabel}", "source": "PERIOD_END", "format": "MMM-yy", "apply_to": ["aggregate"]}],
   "run_details":  {"frequency": "MONTHLY", "freqDtl": "WD+3", "maxFreqRunDay": "WD+5",
                    "dayLag": "", "calendarKey": "Calendar_EPS"}
@@ -1085,6 +1110,10 @@ D7, `DATE_SCHEDULING_RULES.md`) by **every data source period inside the report'
 — all must be `COMPLETED` and the rows of all of them are staged into the report's alias. A data source
 **coarser** than its report fails the report (not supported). PIPELINE logs a WARN when a same-frequency
 data source resolves to a different period than the report's.
+
+`validations`, `email_rules` and `email_templates` are optional — post-report checks that fail the report
+(`VALIDATION_FAILURE`, after the email is sent) and choose the email to send (first matching rule, else the
+default `email` block). Full reference and examples: `docs/OPERATIONS_MANUAL.md` §8.6.
 
 The `datasources[]` array (with each entry's `is_required`) is the **same config PIPELINE reads**
 — there is no separate pipeline config. `--processType=PIPELINE` takes the identical
@@ -1511,7 +1540,8 @@ never has to parse a message string to know what happened. All three live in
 ```
 DataSourceDownloadException   FILE_NOT_FOUND | INVALID_INPUT | CONNECTIVITY_FAILURE | JOB_FAILURE | UNKNOWN
 ReportProcessingException     CONFIG_NOT_FOUND | PREPROCESSING_FAILURE | DATASOURCE_UNAVAILABLE |
-                               STAGING_FAILURE | TRANSFORM_FAILURE | OUTPUT_FAILURE | EMAIL_FAILURE | UNKNOWN
+                               STAGING_FAILURE | TRANSFORM_FAILURE | OUTPUT_FAILURE | VALIDATION_FAILURE |
+                               EMAIL_FAILURE | UNKNOWN
 PipelineException             CONFIGURATION_ERROR | CONFIG_NOT_FOUND | ABORTED_REQUIRED_DATASOURCE |
                                DATASOURCE_PHASE_FAILURE | REPORT_PHASE_FAILURE | UNKNOWN
 ```
