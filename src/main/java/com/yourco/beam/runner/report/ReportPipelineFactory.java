@@ -17,7 +17,7 @@ import com.yourco.beam.model.report.ReportConfig;
 import com.yourco.beam.model.report.ReportEmailRule;
 import com.yourco.beam.model.report.ReportValidation;
 import com.yourco.beam.utils.validation.ReportValidationEvaluator;
-import com.yourco.beam.utils.validation.ReportValidationEvaluator.ValidationResult;
+import com.yourco.beam.utils.validation.ReportValidationEvaluator.ValidationOutcome;
 import com.yourco.beam.model.report.ReportDataPlan;
 import com.yourco.beam.model.report.ReportDatasourceRef;
 import com.yourco.beam.model.report.ReportOutputConfig;
@@ -376,7 +376,7 @@ public final class ReportPipelineFactory {
 
             // ── 8b. Post-report validations ───────────────────────────────────
             // Before the staged data is cleared: a validation query may read a data-source alias.
-            List<ValidationResult> validationResults = List.of();
+            List<ValidationOutcome> validationResults = List.of();
             if (config.hasValidations()) {
                 currentReason = ReportProcessingException.Reason.VALIDATION_FAILURE;
                 validationResults = runValidations(config, options, dates, aliasRegistry);
@@ -638,7 +638,7 @@ public final class ReportPipelineFactory {
      * The email to send: the first {@code email_rules} entry whose condition matches the validation
      * outcomes, else the default {@code email} block (null = no email). Logs which one was chosen.
      */
-    private static ReportEmailConfig selectEmail(ReportConfig config, List<ValidationResult> results) {
+    private static ReportEmailConfig selectEmail(ReportConfig config, List<ValidationOutcome> results) {
         if (config.hasValidations() && !config.emailRules.isEmpty()) {
             ReportEmailRule rule = ReportValidationEvaluator.selectRule(config.emailRules, results);
             if (rule != null) {
@@ -652,7 +652,7 @@ public final class ReportPipelineFactory {
     }
 
     private void sendEmail(ReportEmailConfig email, ReportConfig config, RunDates dates,
-                           List<ExportedFile> exportedFiles, List<ValidationResult> results) {
+                           List<ExportedFile> exportedFiles, List<ValidationOutcome> results) {
         if (emailUtility == null) {
             LOG.warn("No EmailSendUtility available (none injected, none configured in EmailSendUtilities.create()) — "
                      + "skipping report-completion email for report={}", config.reportName);
@@ -686,12 +686,12 @@ public final class ReportPipelineFactory {
      * Runs every configured validation. A validation that cannot run (bad SQL, no row, NULL,
      * non-numeric) is recorded as ERROR — never a pass — and the others still run.
      */
-    private List<ValidationResult> runValidations(ReportConfig config, FrameworkOptions options,
+    private List<ValidationOutcome> runValidations(ReportConfig config, FrameworkOptions options,
                                                   RunDates dates, Map<String, String> aliasRegistry) {
         LOG.info("Running {} validation(s)", config.validations.size());
-        List<ValidationResult> results = new ArrayList<>();
+        List<ValidationOutcome> results = new ArrayList<>();
         for (ReportValidation v : config.validations) {
-            ValidationResult r;
+            ValidationOutcome r;
             try {
                 String actual = scalar(v.query, v.name, config, options, dates, aliasRegistry);
                 List<String> expected = new ArrayList<>();

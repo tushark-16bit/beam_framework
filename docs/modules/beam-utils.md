@@ -404,4 +404,4 @@ Standard namespace convention:
 
 ### `validation/ReportValidationEvaluator`
 
-Pure rules for a report's post-validation step: `evaluate(validation, actual, expectedValues)` → `ValidationResult` (`PASS`/`FAIL`/`ERROR`) using exact `BigDecimal` comparison, tolerance (abs, or pct of expected) and a text fallback for `=`/`!=`; `selectRule()` (first matching email rule); `emailTokens(results, html)` and `applyTokens()`. `ERROR` is never a pass. Tests: `ReportValidationEvaluatorTest`.
+Pure rules for a report's post-validation step: `evaluate(validation, actual, expectedValues)` → `ValidationOutcome` (`PASS`/`FAIL`/`ERROR`) using exact `BigDecimal` comparison, tolerance (abs, or pct of expected) and a text fallback for `=`/`!=`; `selectRule()` (first matching email rule); `emailTokens(results, html)` and `applyTokens()`. `ERROR` is never a pass. Tests: `ReportValidationEvaluatorTest`.

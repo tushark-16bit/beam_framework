@@ -31,23 +31,23 @@ public final class ReportValidationEvaluator {
 
     public enum Status { PASS, FAIL, ERROR }
 
-    public record ValidationResult(String name, Status status, String actual, String expected, String message) {
+    public record ValidationOutcome(String name, Status status, String actual, String expected, String message) {
         public boolean passed() { return status == Status.PASS; }
     }
 
     // ── comparison ───────────────────────────────────────────────────────────
 
     /** @param expectedValues one value, or {@code [low, high]} for BETWEEN */
-    public static ValidationResult evaluate(ReportValidation v, String actual, List<String> expectedValues) {
+    public static ValidationOutcome evaluate(ReportValidation v, String actual, List<String> expectedValues) {
         String expectedText = expectedValues.size() == 2
             ? expectedValues.get(0) + " .. " + expectedValues.get(1) : expectedValues.get(0);
         if (actual == null || actual.isBlank()) {
-            return new ValidationResult(v.name, Status.ERROR, actual, expectedText,
+            return new ValidationOutcome(v.name, Status.ERROR, actual, expectedText,
                 "the validation query returned no value (no rows, or NULL)");
         }
         for (String e : expectedValues) {
             if (e == null || e.isBlank()) {
-                return new ValidationResult(v.name, Status.ERROR, actual, expectedText,
+                return new ValidationOutcome(v.name, Status.ERROR, actual, expectedText,
                     "the expected value is empty (no rows, or NULL)");
             }
         }
@@ -60,7 +60,7 @@ public final class ReportValidationEvaluator {
         if (!numeric) {
             if ((v.operator != ReportValidation.Operator.EQ && v.operator != ReportValidation.Operator.NE)
                 || v.hasTolerance()) {
-                return new ValidationResult(v.name, Status.ERROR, actual, expectedText,
+                return new ValidationOutcome(v.name, Status.ERROR, actual, expectedText,
                     "not numeric: actual '" + actual + "', expected '" + expectedText + "' — operator "
                     + v.operator.symbol + (v.hasTolerance() ? " with a tolerance" : "") + " needs numbers");
             }
@@ -72,12 +72,12 @@ public final class ReportValidationEvaluator {
 
         String shown = actual + " " + v.operator.symbol + " " + expectedText
             + (v.hasTolerance() ? " (tolerance " + toleranceText(v) + ")" : "");
-        return new ValidationResult(v.name, pass ? Status.PASS : Status.FAIL, actual, expectedText,
+        return new ValidationOutcome(v.name, pass ? Status.PASS : Status.FAIL, actual, expectedText,
             shown + (pass ? " holds" : " does not hold"));
     }
 
-    public static ValidationResult error(String name, String message) {
-        return new ValidationResult(name, Status.ERROR, null, null, message);
+    public static ValidationOutcome error(String name, String message) {
+        return new ValidationOutcome(name, Status.ERROR, null, null, message);
     }
 
     private static boolean compareNumbers(ReportValidation v, BigDecimal a, List<BigDecimal> e) {
@@ -115,14 +115,14 @@ public final class ReportValidationEvaluator {
 
     // ── outcomes → email rule ────────────────────────────────────────────────
 
-    public static Map<String, Boolean> passedMap(List<ValidationResult> results) {
+    public static Map<String, Boolean> passedMap(List<ValidationOutcome> results) {
         Map<String, Boolean> m = new LinkedHashMap<>();
-        for (ValidationResult r : results) m.put(r.name(), r.passed());
+        for (ValidationOutcome r : results) m.put(r.name(), r.passed());
         return m;
     }
 
     /** First rule whose condition matches, or null when none does. */
-    public static ReportEmailRule selectRule(List<ReportEmailRule> rules, List<ValidationResult> results) {
+    public static ReportEmailRule selectRule(List<ReportEmailRule> rules, List<ValidationOutcome> results) {
         Map<String, Boolean> passed = passedMap(results);
         for (ReportEmailRule rule : rules) {
             if (rule.when.matches(passed)) return rule;
@@ -130,12 +130,12 @@ public final class ReportValidationEvaluator {
         return null;
     }
 
-    public static boolean anyFailed(List<ValidationResult> results) {
+    public static boolean anyFailed(List<ValidationOutcome> results) {
         return results.stream().anyMatch(r -> !r.passed());
     }
 
-    public static List<String> failedNames(List<ValidationResult> results) {
-        return results.stream().filter(r -> !r.passed()).map(ValidationResult::name).toList();
+    public static List<String> failedNames(List<ValidationOutcome> results) {
+        return results.stream().filter(r -> !r.passed()).map(ValidationOutcome::name).toList();
     }
 
     // ── email tokens ─────────────────────────────────────────────────────────
@@ -149,9 +149,9 @@ public final class ReportValidationEvaluator {
      * @param html true for the body (values HTML-escaped, summary lines joined by {@code <br/>});
      *             false for the subject (plain text, lines joined by "; ")
      */
-    public static Map<String, String> emailTokens(List<ValidationResult> results, boolean html) {
+    public static Map<String, String> emailTokens(List<ValidationOutcome> results, boolean html) {
         Map<String, String> t = new LinkedHashMap<>();
-        for (ValidationResult r : results) {
+        for (ValidationOutcome r : results) {
             t.put(r.name() + ".actual",   esc(r.actual(), html));
             t.put(r.name() + ".expected", esc(r.expected(), html));
             t.put(r.name() + ".status",   r.status().name());

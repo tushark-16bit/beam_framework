@@ -7,7 +7,7 @@ import com.yourco.beam.model.report.ReportValidation.ValueSource;
 import com.yourco.beam.model.report.ValidationCondition;
 import com.yourco.beam.model.report.ValidationCondition.Kind;
 import com.yourco.beam.utils.validation.ReportValidationEvaluator.Status;
-import com.yourco.beam.utils.validation.ReportValidationEvaluator.ValidationResult;
+import com.yourco.beam.utils.validation.ReportValidationEvaluator.ValidationOutcome;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -96,7 +96,7 @@ class ReportValidationEvaluatorTest {
 
     @Test
     void messageNamesTheComparison() {
-        ValidationResult r = ReportValidationEvaluator.evaluate(
+        ValidationOutcome r = ReportValidationEvaluator.evaluate(
             v(Operator.GE, 1, "0.01", null), "950", List.of("1000"));
         assertEquals(Status.FAIL, r.status());
         assertTrue(r.message().contains("950 >= 1000"), r.message());
@@ -121,11 +121,11 @@ class ReportValidationEvaluatorTest {
 
     // ── conditions and rule selection ────────────────────────────────────────
 
-    private static List<ValidationResult> results(boolean a, boolean b, boolean cErrored) {
+    private static List<ValidationOutcome> results(boolean a, boolean b, boolean cErrored) {
         return List.of(
-            new ValidationResult("a", a ? Status.PASS : Status.FAIL, "1", "1", "m"),
-            new ValidationResult("b", b ? Status.PASS : Status.FAIL, "1", "1", "m"),
-            new ValidationResult("c", cErrored ? Status.ERROR : Status.PASS, "1", "1", "m"));
+            new ValidationOutcome("a", a ? Status.PASS : Status.FAIL, "1", "1", "m"),
+            new ValidationOutcome("b", b ? Status.PASS : Status.FAIL, "1", "1", "m"),
+            new ValidationOutcome("c", cErrored ? Status.ERROR : Status.PASS, "1", "1", "m"));
     }
 
     private static ValidationCondition leaf(Kind k, String... names) {
@@ -189,9 +189,9 @@ class ReportValidationEvaluatorTest {
 
     @Test
     void emailTokensCarryEachResultAndASummary() {
-        List<ValidationResult> rs = List.of(
-            new ValidationResult("total", Status.FAIL, "950", "1000", "950 >= 1000 does not hold"),
-            new ValidationResult("rows", Status.PASS, "10", "9 .. 11", "ok <b>"));
+        List<ValidationOutcome> rs = List.of(
+            new ValidationOutcome("total", Status.FAIL, "950", "1000", "950 >= 1000 does not hold"),
+            new ValidationOutcome("rows", Status.PASS, "10", "9 .. 11", "ok <b>"));
         Map<String, String> body = ReportValidationEvaluator.emailTokens(rs, true);
         assertEquals("950", body.get("total.actual"));
         assertEquals("FAIL", body.get("total.status"));
