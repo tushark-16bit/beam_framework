@@ -397,7 +397,7 @@ Used by `GcsSinkTransform` and `PubSubSinkTransform`. Import it in your own sink
 `raw_json STRING` row (FILE, API, Pub/Sub, GCS and untyped-BigQuery sources) is stored as its `raw_json` content,
 i.e. the record itself (`{"A":"USD",...}`), not wrapped again as `{"raw_json":"{\"A\":...}"}`; every other row is
 serialized field by field. Without this, `JSON_VALUE(row, '$.A')` returned NULL and a FILE header legend was
-never recognised. Runs stored before this fix keep the wrapped shape — re-run them (`--manualOverrun`).
+never recognised. The content is unwrapped only when it is one complete JSON object; anything else (a blank or non-JSON line from a GCS source, a bare scalar or array) keeps the escaped wrapped form so a page always stays valid JSON. Runs stored before this fix keep the wrapped shape — re-run them (`--manualOverrun`).
 
 ---
 
