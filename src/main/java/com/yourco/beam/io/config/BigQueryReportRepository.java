@@ -158,7 +158,7 @@ public final class BigQueryReportRepository {
 
     // ── JSON parsing ──────────────────────────────────────────────────────────
 
-    private ReportConfig parseReportConfig(String json, String reportName,
+    ReportConfig parseReportConfig(String json, String reportName,
                                             String reportSubprocess, int periodId) {
         try {
             JsonNode root = JSON.readTree(json);

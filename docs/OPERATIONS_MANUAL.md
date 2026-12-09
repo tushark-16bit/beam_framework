@@ -428,12 +428,24 @@ body lines are separated by `<br/>`), `{validation.table}` (an HTML table with t
 (the validation name), **Message**, **Check Status**; plain `name | message | status` text in a subject).
 Values are HTML-escaped in the body. The report's `date_params` also apply to the subject and body (see §6).
 
-**Worked example — reconciliation email** (one table; files only when something is unmatched):
-`transforms` produce `unmatchedDb` and `unmatchedFile` (rows only when unmatched); `outputs` for each use
-`"skip_if_empty": true`; one validation per check, e.g. `{"name":"Fx_Unmatched_Db_Record","query":"SELECT COUNT(*) FROM {unmatchedDb}","operator":"=","expected":0,"severity":"WARN","pass_message":"No unmatched Records found in Quantum DB","fail_message":"{actual} unmatched Records found in Quantum DB"}`;
-`email_rules` `[{"when":"ALL_PASS","template":"ok"},{"when":"DEFAULT","template":"break"}]` with `ok` →
-`"attach_outputs": false` and `break` → `"attach_outputs": true`, both with `{validation.table}` in the body.
-A clean day sends the table alone; otherwise only the output files that actually have rows are attached.
+**Worked example — reconciliation report.** A complete, runnable-shaped config is in
+[`docs/examples/gtc_fx_collateral_recon_report.json`](examples/gtc_fx_collateral_recon_report.json) (a unit test
+loads it through the real parser, so it stays valid). How it is built:
+- Two data sources (a FILE source and a BQ source) are read as `{fileData}` / `{dbData}`. Steps 1–2 name their
+  columns (`file_rows`, `db_rows`).
+- Step 3 `recon` is **one `FULL OUTER JOIN`** of the two on the match key, with a `recon_status` column:
+  `MATCHED`, `FILE_ONLY` (in the file, missing in the DB) or `DB_ONLY` (in the DB, missing in the file). The file side
+  joins its three lookups with **`LEFT JOIN`**, so a row whose lookup fails stays in the result as `FILE_ONLY`
+  (with `lookup_ok = FALSE`) instead of silently disappearing.
+- Steps 4–6 filter `recon` into `matchedRows`, `unmatchedFile`, `unmatchedDb`; each is an output
+  (`skip_if_empty` on the two unmatched ones), so an exception file exists only when there are exceptions.
+- Five validations feed one `{validation.table}`: matched > 0 and no duplicate match keys (`FAIL`); no unmatched DB
+  rows, no unmatched file rows, no lookup failures (`WARN`). `email_rules`: `ALL_PASS` → `ok` (no attachments),
+  otherwise → `break` (the exception files that exist are attached).
+- `run_details` is `DAILY` with `dayLag: "WD-1"` (report for the previous business day); `date_params` give the
+  `{reportingDate}` and `{processingDate}` shown in the email.
+Replace the placeholders before use: `gs://your-bucket/...`, the e-mail addresses, the `calendarKey`, the
+`datasource_subprocess` values and the `prj-d-facoe-us.dw` dataset of the intermediate tables.
 
 **Where to read the results:** the driver/worker log (one line per validation, the rule that matched, and
 the failure message) and the email. Results are not stored in a table.

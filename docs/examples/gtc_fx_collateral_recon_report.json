@@ -1,0 +1,212 @@
+{
+  "override_key": false,
+  "datasources": [
+    {
+      "datasource_name": "2052a_Cash_Collateral_Orders",
+      "datasource_subprocess": "eod",
+      "transform_alias": "fileData",
+      "is_required": true
+    },
+    {
+      "datasource_name": "Fx_GTC_Collateral_DB",
+      "datasource_subprocess": "eod",
+      "transform_alias": "dbData",
+      "is_required": true
+    }
+  ],
+  "preprocessing": [],
+  "transforms": [
+    {
+      "step_order": 1,
+      "step_name": "file_rows",
+      "input_alias": "fileData",
+      "output_alias": "fileRows",
+      "query_template": "SELECT\n  JSON_VALUE(stage_ds_json_tx, '$.A') AS `Currency Code`,\n  JSON_VALUE(stage_ds_json_tx, '$.B') AS `Currency description`,\n  JSON_VALUE(stage_ds_json_tx, '$.C') AS `Security Type`,\n  JSON_VALUE(stage_ds_json_tx, '$.D') AS `Client Fund Code`,\n  JSON_VALUE(stage_ds_json_tx, '$.E') AS `Agreement ID`,\n  JSON_VALUE(stage_ds_json_tx, '$.F') AS `Agreement Type`,\n  JSON_VALUE(stage_ds_json_tx, '$.G') AS `Workgroup ID`,\n  JSON_VALUE(stage_ds_json_tx, '$.H') AS `Collateral Payment Direction`,\n  JSON_VALUE(stage_ds_json_tx, '$.I') AS `Counterparty long name`,\n  JSON_VALUE(stage_ds_json_tx, '$.J') AS `Nominal`,\n  JSON_VALUE(stage_ds_json_tx, '$.K') AS `Portfolio Valuation Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.L') AS `Collateral Value`,\n  JSON_VALUE(stage_ds_json_tx, '$.M') AS `Value Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.N') AS `Status`,\n  JSON_VALUE(stage_ds_json_tx, '$.O') AS `Collateral Trade Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.P') AS `Collateral Trade ID`,\n  JSON_VALUE(stage_ds_json_tx, '$.Q') AS `Base Currency`,\n  JSON_VALUE(stage_ds_json_tx, '$.R') AS `Base currency market value`,\n  JSON_VALUE(stage_ds_json_tx, '$.S') AS `Base currency collateral value`,\n  JSON_VALUE(stage_ds_json_tx, '$.T') AS `IM_VM_Indicator`,\n  JSON_VALUE(stage_ds_json_tx, '$.U') AS `Non_collateral cash_flows in Currency`,\n  JSON_VALUE(stage_ds_json_tx, '$.V') AS `Non_collateral cash_flows in Base Currency`\nFROM {fileData}",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_file_rows",
+      "query_params_json": {}
+    },
+    {
+      "step_order": 2,
+      "step_name": "db_rows",
+      "input_alias": "dbData",
+      "output_alias": "dbRows",
+      "query_template": "SELECT\n  JSON_VALUE(stage_ds_json_tx, '$.Deal_No') AS `Deal No`,\n  JSON_VALUE(stage_ds_json_tx, '$.Instrument_Name') AS `Instrument Name`,\n  JSON_VALUE(stage_ds_json_tx, '$.Deal_Date') AS `Deal Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.Settlement_Date') AS `Settlement Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.Maturity_Date') AS `Maturity Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.Face_Value') AS `Face Value`,\n  JSON_VALUE(stage_ds_json_tx, '$.Currency') AS `Currency`,\n  JSON_VALUE(stage_ds_json_tx, '$.Entity_Code') AS `Entity Code`,\n  JSON_VALUE(stage_ds_json_tx, '$.Entity_Name') AS `Entity Name`,\n  JSON_VALUE(stage_ds_json_tx, '$.Input_Date') AS `Input Date`,\n  JSON_VALUE(stage_ds_json_tx, '$.Counterparty_code') AS `Counterparty code`,\n  JSON_VALUE(stage_ds_json_tx, '$.Counterparty') AS `Counterparty`,\n  JSON_VALUE(stage_ds_json_tx, '$.Quantum_Key') AS `Quantum Key`\nFROM {dbData}",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_db_rows",
+      "query_params_json": {}
+    },
+    {
+      "step_order": 3,
+      "step_name": "recon",
+      "input_alias": "fileRows",
+      "output_alias": "recon",
+      "query_template": "WITH\nclientFundData AS (\n  SELECT JSON_VALUE(j, '$.ClientFundCode') AS ClientFundCode, JSON_VALUE(j, '$.ClientFundCodeValue') AS ClientFundCodeValue\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'ClientFundCodeLookup'\n),\ncollateralPaymentDirection AS (\n  SELECT JSON_VALUE(j, '$.CollateralPaymentDirection') AS CollateralPaymentDirection, JSON_VALUE(j, '$.CollateralPaymentDirectionValue') AS CollateralPaymentDirectionValue\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'CollateralPaymentDirectionLookup'\n),\ncounterParty AS (\n  SELECT JSON_VALUE(j, '$.CounterpartyLongName') AS CounterpartyLongName, JSON_VALUE(j, '$.Counterparty') AS Counterparty\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'CounterpartyLookup'\n),\nfileKeyed AS (\n  SELECT\n    ROW_NUMBER() OVER () AS file_row_no,\n    F0.*,\n    CF.ClientFundCodeValue, CPD.CollateralPaymentDirectionValue, CP.Counterparty,\n    (CF.ClientFundCode IS NOT NULL AND CPD.CollateralPaymentDirection IS NOT NULL AND CP.CounterpartyLongName IS NOT NULL) AS lookup_ok,\n    CONCAT(\n      COALESCE(CF.ClientFundCodeValue, ''),\n      COALESCE(CPD.CollateralPaymentDirectionValue, ''),\n      COALESCE(FORMAT('%.4f', SAFE_CAST(F0.`Collateral Value` AS NUMERIC)), ''),\n      COALESCE(F0.`Currency Code`, ''),\n      COALESCE(FORMAT_DATE('%Y-%m-%d', COALESCE(SAFE.PARSE_DATE('%Y%m%d', REGEXP_REPLACE(F0.`Value Date`, r'\\.0+$', '')), SAFE.PARSE_DATE('%Y-%m-%d', F0.`Value Date`))), ''),\n      COALESCE(CP.Counterparty, '')\n    ) AS `Match-Lookup`\n  FROM {fileRows} AS F0\n  LEFT JOIN clientFundData AS CF ON F0.`Client Fund Code` = CF.ClientFundCode\n  LEFT JOIN counterParty AS CP ON F0.`Counterparty long name` = CP.CounterpartyLongName\n  LEFT JOIN collateralPaymentDirection AS CPD ON F0.`Collateral Payment Direction` = CPD.CollateralPaymentDirection\n),\ndbKeyed AS (\n  SELECT ROW_NUMBER() OVER () AS db_row_no, D0.*\n  FROM {dbRows} AS D0\n)\nSELECT\n  CASE WHEN F.file_row_no IS NOT NULL AND D.db_row_no IS NOT NULL THEN 'MATCHED'\n       WHEN F.file_row_no IS NOT NULL THEN 'FILE_ONLY'\n       ELSE 'DB_ONLY' END AS recon_status,\n  F.lookup_ok,\n  F.* EXCEPT (Counterparty, lookup_ok),\n  F.Counterparty AS File_Counterparty,\n  D.* EXCEPT (Counterparty),\n  D.Counterparty AS DB_Counterparty\nFROM fileKeyed AS F\nFULL OUTER JOIN dbKeyed AS D ON F.`Match-Lookup` = D.`Quantum Key`",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_recon",
+      "query_params_json": {}
+    },
+    {
+      "step_order": 4,
+      "step_name": "matched",
+      "input_alias": "recon",
+      "output_alias": "matchedRows",
+      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'MATCHED'",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_matched",
+      "query_params_json": {}
+    },
+    {
+      "step_order": 5,
+      "step_name": "file_only",
+      "input_alias": "recon",
+      "output_alias": "unmatchedFile",
+      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'FILE_ONLY'",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_unmatched_file",
+      "query_params_json": {}
+    },
+    {
+      "step_order": 6,
+      "step_name": "db_only",
+      "input_alias": "recon",
+      "output_alias": "unmatchedDb",
+      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'DB_ONLY'",
+      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_unmatched_db",
+      "query_params_json": {}
+    }
+  ],
+  "outputs": [
+    {
+      "output_order": 1,
+      "input_alias": "matchedRows",
+      "sink_type": "GCS",
+      "output_format": "CSV",
+      "gcs_path": "gs://your-bucket/gtc_fx_recon/",
+      "file_prefix": "GTC_FX_Matched_",
+      "file_suffix": "",
+      "include_header": true,
+      "skip_if_empty": false
+    },
+    {
+      "output_order": 2,
+      "input_alias": "unmatchedFile",
+      "sink_type": "GCS",
+      "output_format": "CSV",
+      "gcs_path": "gs://your-bucket/gtc_fx_recon/",
+      "file_prefix": "GTC_FX_Unmatched_File_",
+      "file_suffix": "",
+      "include_header": true,
+      "skip_if_empty": true
+    },
+    {
+      "output_order": 3,
+      "input_alias": "unmatchedDb",
+      "sink_type": "GCS",
+      "output_format": "CSV",
+      "gcs_path": "gs://your-bucket/gtc_fx_recon/",
+      "file_prefix": "GTC_FX_Unmatched_Db_",
+      "file_suffix": "",
+      "include_header": true,
+      "skip_if_empty": true
+    }
+  ],
+  "validations": [
+    {
+      "name": "Fx_GTC_Matched_Record",
+      "query": "SELECT COUNT(*) FROM {matchedRows}",
+      "operator": ">",
+      "expected": 0,
+      "pass_message": "Matching Records found between Excel sheet and Quantum DB",
+      "fail_message": "No matching Records found between Excel sheet and Quantum DB",
+      "severity": "FAIL"
+    },
+    {
+      "name": "Fx_GTC_Unmatched_Db_Record",
+      "query": "SELECT COUNT(*) FROM {unmatchedDb}",
+      "operator": "=",
+      "expected": 0,
+      "pass_message": "No unmatched Records found in Quantum DB",
+      "fail_message": "{actual} unmatched Record(s) found in Quantum DB",
+      "severity": "WARN"
+    },
+    {
+      "name": "Fx_GTC_Unmatched_File_Record",
+      "query": "SELECT COUNT(*) FROM {unmatchedFile}",
+      "operator": "=",
+      "expected": 0,
+      "pass_message": "No unmatched Records found in Excel File",
+      "fail_message": "{actual} unmatched Record(s) found in Excel File",
+      "severity": "WARN"
+    },
+    {
+      "name": "Fx_GTC_Lookup_Failure",
+      "query": "SELECT COUNTIF(lookup_ok = FALSE) FROM {recon}",
+      "operator": "=",
+      "expected": 0,
+      "pass_message": "Every file row found its Client Fund, Direction and Counterparty lookups",
+      "fail_message": "{actual} file row(s) have no matching lookup value (they show as unmatched)",
+      "severity": "WARN"
+    },
+    {
+      "name": "Fx_GTC_Duplicate_Key",
+      "query": "SELECT (SELECT COUNTIF(file_row_no IS NOT NULL) + COUNTIF(db_row_no IS NOT NULL) FROM {recon}) - (SELECT COUNT(*) FROM {fileRows}) - (SELECT COUNT(*) FROM {dbRows})",
+      "operator": "=",
+      "expected": 0,
+      "pass_message": "No duplicate match keys",
+      "fail_message": "{actual} extra row(s) caused by duplicate match keys - the match counts are not reliable",
+      "severity": "FAIL"
+    }
+  ],
+  "email_rules": [
+    {
+      "name": "clean",
+      "when": "ALL_PASS",
+      "template": "ok"
+    },
+    {
+      "name": "exceptions",
+      "when": "DEFAULT",
+      "template": "break"
+    }
+  ],
+  "email_templates": {
+    "ok": {
+      "to_list": [
+        "recon-team@example.com"
+      ],
+      "cc_list": [],
+      "from_address": "pipeline-alerts@example.com",
+      "subject_template": "GTC Daily FX Collateral Reconciliation Completed - {reportingDate}",
+      "body_template": "Hi Team,<br/><br/>GTC Daily FX Collateral Reconciliation Completed Successfully<br/><br/>Additional Information:<br/>Processing Date : {processingDate}<br/>Reporting Date : {reportingDate}<br/>Refer the below table for validation details<br/><br/>{validation.table}<br/><br/>Finance Automation COE.",
+      "attach_outputs": false
+    },
+    "break": {
+      "to_list": [
+        "recon-team@example.com"
+      ],
+      "cc_list": [
+        "recon-lead@example.com"
+      ],
+      "from_address": "pipeline-alerts@example.com",
+      "subject_template": "GTC Daily FX Collateral Reconciliation - ACTION REQUIRED - {reportingDate}",
+      "body_template": "Hi Team,<br/><br/>GTC Daily FX Collateral Reconciliation Completed with exceptions - the files for the exceptions are attached<br/><br/>Additional Information:<br/>Processing Date : {processingDate}<br/>Reporting Date : {reportingDate}<br/>Refer the below table for validation details<br/><br/>{validation.table}<br/><br/>Finance Automation COE.",
+      "attach_outputs": true
+    }
+  },
+  "date_params": [
+    {
+      "token": "{reportingDate}",
+      "source": "PERIOD_END",
+      "format": "dd/MM/yyyy"
+    },
+    {
+      "token": "{processingDate}",
+      "source": "RUN_DATE",
+      "format": "dd/MM/yyyy",
+      "apply_to": [
+        "email"
+      ]
+    }
+  ],
+  "run_details": {
+    "frequency": "DAILY",
+    "dayLag": "WD-1",
+    "calendarKey": "Calendar_EPS"
+  }
+}
