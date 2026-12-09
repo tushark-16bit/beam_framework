@@ -186,4 +186,16 @@ class QueryParameterResolverTest {
             () -> new com.yourco.beam.model.query.DateParamConfig(
                 "{a}", "PERIOD_START", "MMM-yy", "title", java.util.List.of()));
     }
+
+    @Test
+    void emailTextGetsOnlyTheDateParamsThatApplyToIt() {
+        var all   = param("{reportingDate}", "PERIOD_END", "dd/MM/yyyy");                 // no apply_to → every query, email too
+        var email = param("{processingDate}", "RUN_DATE", "dd/MM/yyyy", "email");
+        var other = param("{stepOnly}", "PERIOD_START", "yyyy", "step1");                   // not for email
+        String text = "Reporting {reportingDate}, processing {processingDate}, {stepOnly}, {validation.table}";
+        assertEquals("Reporting 31/01/2024, processing 06/02/2024, {stepOnly}, {validation.table}",
+            QueryParameterResolver.applyDateParams(text, DATES, java.util.List.of(all, email, other),
+                com.yourco.beam.model.query.DateParamConfig.EMAIL));
+        assertEquals(null, QueryParameterResolver.applyDateParams(null, DATES, java.util.List.of(all), "email"));
+    }
 }

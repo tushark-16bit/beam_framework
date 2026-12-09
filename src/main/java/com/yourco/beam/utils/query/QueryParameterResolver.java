@@ -174,6 +174,17 @@ public final class QueryParameterResolver {
     // ── Private ───────────────────────────────────────────────────────────────
 
     /** Replaces every configured date parameter (longest token first) that applies to {@code scope}. */
+    /**
+     * Resolves only the configured {@code date_params} that apply to {@code scope} in {@code text}
+     * (no standard or custom tokens, no unresolved-placeholder warning) — for text that carries its
+     * own other tokens, such as an email subject or body (scope {@code "email"}).
+     */
+    public static String applyDateParams(String text, RunDates dates, List<DateParamConfig> dateParams,
+                                         String scope) {
+        if (text == null || text.isBlank()) return text;
+        return resolveDateParams(text, dates, dateParams, scope);
+    }
+
     static String resolveDateParams(String s, RunDates dates, List<DateParamConfig> dateParams,
                                     String scope) {
         if (dateParams == null || dateParams.isEmpty()) return s;

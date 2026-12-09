@@ -206,4 +206,63 @@ class ReportValidationEvaluatorTest {
         assertEquals("Break: 950 vs 1000 (total)",
             ReportValidationEvaluator.applyTokens("Break: {total.actual} vs {total.expected} ({validation.failed})", subject));
     }
+
+    // ── custom messages, severity, table ─────────────────────────────────────
+
+    private static ReportValidation custom(String name, Operator op, String expected, String pass, String fail,
+                                           ReportValidation.Severity sev) {
+        return new ReportValidation(name, "SELECT 1", op, List.of(ValueSource.ofLiteral(expected)),
+            null, null, pass, fail, sev);
+    }
+
+    @Test
+    void customMessagesReplaceTheGeneratedText() {
+        ReportValidation v = custom("Fx_Unmatched", Operator.EQ, "0",
+            "No unmatched Records found, {actual} of {expected}", "Unmatched records found: {actual}",
+            ReportValidation.Severity.FAIL);
+        assertEquals("No unmatched Records found, 0 of 0",
+            ReportValidationEvaluator.evaluate(v, "0", List.of("0")).message());
+        assertEquals("Unmatched records found: 3",
+            ReportValidationEvaluator.evaluate(v, "3", List.of("0")).message());
+        // an ERROR keeps its technical message, never the custom text
+        assertTrue(ReportValidationEvaluator.evaluate(v, null, List.of("0")).message().contains("no value"));
+        // no custom text → the generated one, as before
+        assertEquals("3 = 0 does not hold",
+            ReportValidationEvaluator.evaluate(v(Operator.EQ, 1, null, null), "3", List.of("0")).message());
+    }
+
+    @Test
+    void warnSeverityFailsTheEmailButNotTheReport() {
+        ReportValidation warn = custom("w", Operator.EQ, "0", null, null, ReportValidation.Severity.WARN);
+        ReportValidation hard = custom("h", Operator.EQ, "0", null, null, ReportValidation.Severity.FAIL);
+        ValidationOutcome warnFail = ReportValidationEvaluator.evaluate(warn, "2", List.of("0"));
+        ValidationOutcome hardFail = ReportValidationEvaluator.evaluate(hard, "2", List.of("0"));
+        ValidationOutcome pass = ReportValidationEvaluator.evaluate(warn, "0", List.of("0"));
+
+        assertEquals(Status.FAIL, warnFail.status());
+        assertTrue(ReportValidationEvaluator.anyFailed(List.of(warnFail)));   // email: counts as failed
+        assertFalse(ReportValidationEvaluator.anyFatal(List.of(warnFail)));   // report: not fatal
+        assertTrue(ReportValidationEvaluator.anyFatal(List.of(pass, hardFail)));
+        assertFalse(ReportValidationEvaluator.anyFatal(List.of(pass)));
+        // an unevaluable check is fatal even when it is WARN
+        assertTrue(ReportValidationEvaluator.anyFatal(List.of(ReportValidationEvaluator.evaluate(warn, null, List.of("0")))));
+        // and the email rule still sees the WARN failure
+        assertEquals(Boolean.FALSE, ReportValidationEvaluator.passedMap(List.of(warnFail)).get("w"));
+    }
+
+    @Test
+    void validationTableHasProcessKeyMessageAndStatusEscaped() {
+        List<ValidationOutcome> rs = List.of(
+            new ValidationOutcome("Fx_Matched", Status.PASS, "5", "0", "Matching Records found", false),
+            new ValidationOutcome("Fx_Unmatched", Status.FAIL, "2", "0", "2 <b> unmatched", true));
+        String html = ReportValidationEvaluator.emailTokens(rs, true).get("validation.table");
+        assertTrue(html.startsWith("<table"));
+        assertTrue(html.contains("Process Key") && html.contains("Message") && html.contains("Check Status"));
+        assertTrue(html.contains(">Fx_Matched<") && html.contains(">PASS<") && html.contains(">FAIL<"));
+        assertTrue(html.contains("2 &lt;b&gt; unmatched"));
+        assertEquals("Fx_Matched | Matching Records found | PASS; Fx_Unmatched | 2 <b> unmatched | FAIL",
+            ReportValidationEvaluator.emailTokens(rs, false).get("validation.table"));
+        assertEquals("<table", ReportValidationEvaluator.applyTokens("{validation.table}",
+            ReportValidationEvaluator.emailTokens(List.of(), true)).substring(0, 6));
+    }
 }

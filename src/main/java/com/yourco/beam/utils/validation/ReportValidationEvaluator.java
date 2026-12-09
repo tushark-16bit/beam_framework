@@ -31,8 +31,18 @@ public final class ReportValidationEvaluator {
 
     public enum Status { PASS, FAIL, ERROR }
 
-    public record ValidationOutcome(String name, Status status, String actual, String expected, String message) {
+    /**
+     * @param warnOnly the validation is {@code severity: WARN}: a FAIL still counts as failed for the
+     *                 email (table, rule selection) but does not fail the report. An ERROR is always fatal.
+     */
+    public record ValidationOutcome(String name, Status status, String actual, String expected, String message,
+                                    boolean warnOnly) {
+        public ValidationOutcome(String name, Status status, String actual, String expected, String message) {
+            this(name, status, actual, expected, message, false);
+        }
         public boolean passed() { return status == Status.PASS; }
+        /** Fails the report: an ERROR, or a FAIL that is not warn-only. */
+        public boolean fatal() { return status == Status.ERROR || (status == Status.FAIL && !warnOnly); }
     }
 
     // ── comparison ───────────────────────────────────────────────────────────
@@ -72,8 +82,12 @@ public final class ReportValidationEvaluator {
 
         String shown = actual + " " + v.operator.symbol + " " + expectedText
             + (v.hasTolerance() ? " (tolerance " + toleranceText(v) + ")" : "");
+        String custom = pass ? v.passMessage : v.failMessage;
+        String message = custom != null
+            ? custom.replace("{actual}", actual).replace("{expected}", expectedText)
+            : shown + (pass ? " holds" : " does not hold");
         return new ValidationOutcome(v.name, pass ? Status.PASS : Status.FAIL, actual, expectedText,
-            shown + (pass ? " holds" : " does not hold"));
+            message, v.isWarnOnly());
     }
 
     public static ValidationOutcome error(String name, String message) {
@@ -134,6 +148,11 @@ public final class ReportValidationEvaluator {
         return results.stream().anyMatch(r -> !r.passed());
     }
 
+    /** Validations that fail the report: an ERROR, or a FAIL that is not {@code severity: WARN}. */
+    public static boolean anyFatal(List<ValidationOutcome> results) {
+        return results.stream().anyMatch(ValidationOutcome::fatal);
+    }
+
     public static List<String> failedNames(List<ValidationOutcome> results) {
         return results.stream().filter(r -> !r.passed()).map(ValidationOutcome::name).toList();
     }
@@ -159,10 +178,32 @@ public final class ReportValidationEvaluator {
         }
         t.put("validation.status", anyFailed(results) ? "ANY_FAIL" : "ALL_PASS");
         t.put("validation.failed", String.join(", ", failedNames(results)));
+        t.put("validation.table", table(results, html));
         t.put("validation.summary", results.stream()
             .map(r -> r.name() + ": " + r.status() + " — " + esc(r.message(), html))
             .collect(Collectors.joining(html ? "<br/>" : "; ")));
         return t;
+    }
+
+    /**
+     * The results as a three-column table — Process Key (the validation name), Message, Check Status.
+     * HTML for the body; plain "name | message | status" lines for the subject.
+     */
+    static String table(List<ValidationOutcome> results, boolean html) {
+        if (!html) {
+            return results.stream().map(r -> r.name() + " | " + r.message() + " | " + r.status())
+                .collect(Collectors.joining("; "));
+        }
+        String cell = "style=\"border:1px solid #888;padding:6px;text-align:left\"";
+        StringBuilder sb = new StringBuilder("<table style=\"border-collapse:collapse\">")
+            .append("<tr><th ").append(cell).append(">Process Key</th><th ").append(cell)
+            .append(">Message</th><th ").append(cell).append(">Check Status</th></tr>");
+        for (ValidationOutcome r : results) {
+            sb.append("<tr><td ").append(cell).append('>').append(esc(r.name(), true))
+              .append("</td><td ").append(cell).append('>').append(esc(r.message(), true))
+              .append("</td><td ").append(cell).append('>').append(r.status().name()).append("</td></tr>");
+        }
+        return sb.append("</table>").toString();
     }
 
     /** Replaces every {@code {key}} in {@code template} with its token value. */

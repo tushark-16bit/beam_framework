@@ -400,12 +400,14 @@ public final class ReportPipelineFactory {
             }
 
             // ── 10b. A failed validation fails the report — after its email went out ──
-            if (ReportValidationEvaluator.anyFailed(validationResults)) {
-                List<String> failed = ReportValidationEvaluator.failedNames(validationResults);
+            // (severity WARN failures are in the email but do not fail the report)
+            if (ReportValidationEvaluator.anyFatal(validationResults)) {
+                List<String> failed = validationResults.stream().filter(ValidationOutcome::fatal)
+                    .map(ValidationOutcome::name).toList();
                 throw new ReportProcessingException(ReportProcessingException.Reason.VALIDATION_FAILURE,
                     reportName, reportSubprocess, periodId,
                     failed.size() + " of " + validationResults.size() + " validation(s) failed: " + failed
-                    + " — " + validationResults.stream().filter(r -> !r.passed())
+                    + " — " + validationResults.stream().filter(ValidationOutcome::fatal)
                         .map(r -> r.name() + ": " + r.message()).collect(java.util.stream.Collectors.joining("; ")),
                     null);
             }
@@ -564,6 +566,12 @@ public final class ReportPipelineFactory {
                     + ".tmp_" + config.reportName + "_" + output.inputAlias;
                 bqJobService.runQueryToTable(flattenStaged(sourceTable), tempTable);
                 sourceTable = tempTable;
+            }
+
+            if (output.skipIfEmpty && bqJobService.countRows(sourceTable) == 0) {
+                LOG.info("Output {} skipped: alias '{}' has no rows (skip_if_empty)",
+                         output.outputOrder, output.inputAlias);
+                continue;
             }
 
             LOG.info("Output {}: sinkType={} alias='{}' source={}",
@@ -746,13 +754,16 @@ public final class ReportPipelineFactory {
     private static String resolveEmailTokens(String template, ReportConfig config, RunDates dates,
                                              Map<String, String> validationTokens) {
         if (template == null) return "";
-        return ReportValidationEvaluator.applyTokens(template, validationTokens)
+        String resolved = ReportValidationEvaluator.applyTokens(template, validationTokens)
             .replace("{reportName}",       config.reportName)
             .replace("{reportSubprocess}", config.reportSubprocess)
             .replace("{periodId}",         String.valueOf(dates.periodId))
             .replace("{periodStart}",      dates.periodStartIso())
             .replace("{periodEnd}",        dates.periodEndIso())
             .replace("{runDate}",          dates.runDateIso());
+        // the report's date_params (scope "email"), e.g. {reportingDate} → 08/12/2026
+        return QueryParameterResolver.applyDateParams(resolved, dates, config.dateParams,
+            com.yourco.beam.model.query.DateParamConfig.EMAIL);
     }
 
     // ── Inner types ───────────────────────────────────────────────────────────

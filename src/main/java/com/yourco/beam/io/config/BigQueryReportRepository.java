@@ -261,7 +261,8 @@ public final class BigQueryReportRepository {
                 nullIfMissing(out, "api_endpoint"),
                 nullIfMissing(out, "api_method"),
                 nullIfMissing(out, "api_auth_secret_id"),
-                nullIfMissing(out, "api_headers_json")));
+                nullIfMissing(out, "api_headers_json"),
+                out.path("skip_if_empty").asBoolean(false)));
         }
         return result;
     }

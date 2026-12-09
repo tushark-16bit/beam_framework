@@ -53,6 +53,8 @@ public final class DateParamConfig implements Serializable {
 
     /** Scope name of a data source's BnC source query ({@code bnc.source_query}), for {@link #applyTo}. */
     public static final String BNC_QUERY = "bnc_query";
+    /** {@code apply_to} name of a report's email subject/body (all email templates). */
+    public static final String EMAIL = "email";
 
     public enum TextCase {
         AS_IS, UPPER, LOWER;

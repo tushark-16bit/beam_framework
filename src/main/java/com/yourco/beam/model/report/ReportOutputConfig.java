@@ -71,6 +71,8 @@ public final class ReportOutputConfig implements Serializable {
     public final String  apiAuthSecretId;
     /** Additional headers as a JSON map: {@code {"X-Key":"value"}}. */
     public final String  apiHeadersJson;
+    /** {@code skip_if_empty}: write nothing (no file, no RptOutput row, no attachment) when the input alias has no rows. */
+    public final boolean skipIfEmpty;
 
     public ReportOutputConfig(int outputOrder, String inputAlias, ReportOutputSinkType sinkType,
                               String outputFormat, String gcsPath, String filePrefix,
@@ -78,6 +80,18 @@ public final class ReportOutputConfig implements Serializable {
                               String bqSinkTable,
                               String apiEndpoint, String apiMethod,
                               String apiAuthSecretId, String apiHeadersJson) {
+        this(outputOrder, inputAlias, sinkType, outputFormat, gcsPath, filePrefix, fileSuffix,
+             includeHeader, bqSinkTable, apiEndpoint, apiMethod, apiAuthSecretId, apiHeadersJson, false);
+    }
+
+    public ReportOutputConfig(int outputOrder, String inputAlias, ReportOutputSinkType sinkType,
+                              String outputFormat, String gcsPath, String filePrefix,
+                              String fileSuffix, boolean includeHeader,
+                              String bqSinkTable,
+                              String apiEndpoint, String apiMethod,
+                              String apiAuthSecretId, String apiHeadersJson,
+                              boolean skipIfEmpty) {
+        this.skipIfEmpty    = skipIfEmpty;
         this.outputOrder    = outputOrder;
         this.inputAlias     = inputAlias;
         this.sinkType       = sinkType != null ? sinkType : ReportOutputSinkType.GCS;

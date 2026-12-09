@@ -43,9 +43,16 @@ final class ReportValidationParser {
                 abs = decimal(tol.get("abs"), name, "tolerance.abs");
                 pct = decimal(tol.get("pct"), name, "tolerance.pct");
             }
-            out.add(new ReportValidation(name, text(v, "query"), op, expected, abs, pct));
+            out.add(new ReportValidation(name, text(v, "query"), op, expected, abs, pct,
+                optText(v, "pass_message"), optText(v, "fail_message"),
+                ReportValidation.Severity.parse(optText(v, "severity"))));
         }
         return out;
+    }
+
+    private static String optText(JsonNode v, String field) {
+        JsonNode n = v.path(field);
+        return n.isMissingNode() || n.isNull() ? null : n.asText();
     }
 
     private static List<ValueSource> parseExpected(JsonNode e, String name) {

@@ -245,7 +245,7 @@ model/schedule/RunScheduleConfig.java          Optional Finance Automation run s
                                        Source: run_details_json in parameters_val_json; report: nested "run_details" object.
                                        hasSchedule() = any attribute set (none → the item is NOT processed, owner decision D5).
                                        Interpreted only by beam-utils/date/RunDateCalculator.java.
-model/query/DateParamConfig.java            One operator-configured date/period query parameter from the `date_params` array of a source's or report's parameters_val_json: token (the exact placeholder text in the query), source (PERIOD_ID | PERIOD_START | PERIOD_END | RUN_DATE), optional Java date format (e.g. MMM-yy) and optional `case` (UPPER/LOWER/AS_IS, default AS_IS — `MMM-yy` gives `Jan-24`, with UPPER `JAN-24`) ( PERIOD_ID without a format = the integer id, PERIOD_ID with a format = the period's start date in that format), optional apply_to (report step_name(s), or `bq_query` for a source's input query, or `bnc_query` for its BnC source query; empty = every query). Validated at construction (blank token / unknown source / bad pattern throws → config load fails). SourceConfig.dateParams / ReportConfig.dateParams.
+model/query/DateParamConfig.java            One operator-configured date/period query parameter from the `date_params` array of a source's or report's parameters_val_json: token (the exact placeholder text in the query), source (PERIOD_ID | PERIOD_START | PERIOD_END | RUN_DATE), optional Java date format (e.g. MMM-yy) and optional `case` (UPPER/LOWER/AS_IS, default AS_IS — `MMM-yy` gives `Jan-24`, with UPPER `JAN-24`) ( PERIOD_ID without a format = the integer id, PERIOD_ID with a format = the period's start date in that format), optional apply_to (report step_name(s), or `bq_query` for a source's input query, or `bnc_query` for its BnC source query, or `email` for a report's email subject/body; empty = every query and every email). Validated at construction (blank token / unknown source / bad pattern throws → config load fails). SourceConfig.dateParams / ReportConfig.dateParams.
 model/schedule/RunDates.java                   The dates one eligible source/report run operates on: runDate = BAU Business Date
                                        (--runDate or today in --businessTimeZone), periodStart/periodEnd/periodId = BAU
                                        Reporting Period. Produced ONLY by RunDateCalculator.evaluateDataSource()/evaluateReport();
@@ -265,8 +265,8 @@ model/report/ReportDataPlan.java             Serializable per-data-source plan o
 model/report/ReportDatasourceRef.java        Required DS for a report + transform alias. Optional lookbackFrom/lookbackTo (config keys lookback_from/lookback_to, 0 or negative, from >= to; both or neither): the report fails unless every period from the report's own period (0) back to lookbackTo is COMPLETED, stepped in the data source's own frequency. hasLookback().
 model/report/ReportPreprocessingStep.java    Pre-run step: BQ_QUERY or API_ENRICHMENT.
 model/report/ReportTransformStep.java        One BQ query in the chain: inputAlias → outputAlias.
-model/report/ReportOutputConfig.java         File output: CSV/JSON, GCS path, prefix, suffix.
-model/report/ReportValidation.java           One post-report check (`validations[]`): name, query (one value), operator (= != > >= < <= BETWEEN), expected (literal | {query} | [low, high]), tolerance abs|pct (not with > <). Strict at construction.
+model/report/ReportOutputConfig.java         File output: CSV/JSON, GCS path, prefix, suffix. skipIfEmpty (`skip_if_empty`): write nothing (no file, no RptOutput row, no attachment) when the input alias has no rows.
+model/report/ReportValidation.java           One post-report check (`validations[]`): name, query (one value), operator (= != > >= < <= BETWEEN), expected (literal | {query} | [low, high]), tolerance abs|pct (not with > <), optional pass_message/fail_message (shown in the email instead of the generated text; {actual}/{expected} allowed) and severity FAIL (default) | WARN (a failure is in the email but does not fail the report; an ERROR is always fatal). Strict at construction.
 model/report/ValidationCondition.java        Serializable condition tree over validation outcomes (`email_rules[].when`): ALWAYS, PASS/FAIL(name), ANY_FAIL/ALL_PASS/ANY_PASS/ALL_FAIL(names, empty = all), AND/OR/NOT. ERROR counts as failed. matches(Map<name,passed>).
 model/report/ReportEmailRule.java            One `email_rules[]` entry: name, `when` (ValidationCondition), template name. First match wins.
 model/email/ReportEmailConfig.java          Email: to, cc, subject/body templates with tokens, fromAddress (from_address key), encrypted (default false), attachOutputs (attach_outputs, default true). Used for the default `email` block and for every `email_templates` entry.
@@ -431,7 +431,7 @@ date/RunDateCalculator.java Finance Automation scheduling rules — CONTRACT: DA
                              RunDateCalculatorTest (65 tests) exercises. All call sites run in the driver JVM:
                              DataSourcePipelineFactory (per source), ReportPipelineFactory.execute(options),
                              PipelineSequenceFactory (report half, carried to the worker).
-validation/ReportValidationEvaluator.java Pure rules of a report's post-validation step: evaluate(validation, actual, expected values) → ValidationOutcome(PASS|FAIL|ERROR) with exact BigDecimal comparison, tolerance (abs, or pct of expected) and text fallback for =/!=; selectRule() (first matching email rule); emailTokens(results, html) / applyTokens(). ERROR is never a pass. 15 tests in ReportValidationEvaluatorTest.
+validation/ReportValidationEvaluator.java Pure rules of a report's post-validation step: evaluate(validation, actual, expected values) → ValidationOutcome(PASS|FAIL|ERROR) with exact BigDecimal comparison, tolerance (abs, or pct of expected) and text fallback for =/!=; selectRule() (first matching email rule); emailTokens(results, html) / applyTokens() (incl. {validation.table}: Process Key | Message | Check Status). ValidationOutcome.fatal()/anyFatal(): what fails the report (ERROR, or FAIL not warn-only); anyFailed() (WARN included) drives the email. ERROR is never a pass. 18 tests in ReportValidationEvaluatorTest.
 validation/BncEvaluator.java Pure Balance & Control comparison rules (BNC_RULES.md Part 1 C/F/K): count = fmt0 (0 decimals, HALF_EVEN) compared as text; amount PASS iff abs(src−dst) ≤ V + 0.001 (query sources) or ≤ V (Excel), in BigDecimal so boundaries are exact; Excel count 0 → FAIL; SQL status PASS iff upper(bncstatus) contains SUCCESS; COUNT_ONLY ignores the amount; error() is a FAIL (no ERROR status), skipped() a SKIP. Results carry the legacy sentence ("Status: Matched, Source Count: …"). 20 tests in BncEvaluatorTest.
 query/JsonRowFlattener.java Pure SQL builder that turns a report's staged data (one JSON object per row in stage_ds_json_tx) into an ordinary table: keysQuery() lists the distinct top-level keys (first-seen order, JSON_KEYS depth 1), selectSql() makes one STRING column per key (JSON_VALUE, nested values as JSON text via JSON_QUERY, JSON null → NULL). Column names sanitised to [A-Za-z0-9_] and made unique case-insensitively. Used by ReportPipelineFactory.flattenStaged() so a CSV/JSON output (or output_bq_table) that reads a data source alias directly has the keys as header and the values in the columns. FILE sources are keyed A, B, … so their header is the letter.
 date/BusinessCalendar.java  @FunctionalInterface isBusinessDay(LocalDate) — one calendar (weekends + holidays). All WD
@@ -554,10 +554,10 @@ report/ReportPipelineFactory.java REPORT_PROCESSING (BQ-configured): driver-JVM 
                                 rows and BEFORE staged data is cleared (a validation may read a data-source alias), runValidations()
                                 runs each validation query (+ any `expected` query) via BigQueryJobService.queryLastRow — alias, standard,
                                 date_params (scope = validation name) and custom tokens resolved — and ReportValidationEvaluator
-                                compares; a validation that cannot run is ERROR (counts as failed), the others still run. selectEmail()
+                                compares; a validation that cannot run is ERROR (counts as failed), the others still run. An output with skip_if_empty and no rows in its alias is skipped (exportOutputs). Email subject/body also get the report's date_params (scope `email`, QueryParameterResolver.applyDateParams). selectEmail()
                                 then picks the first matching `email_rules` template, else the default `email` block (none = no email);
                                 the template's attach_outputs decides whether files are attached; validation tokens fill the subject/body.
-                                After the email is sent, any failed/errored validation throws ReportProcessingException(VALIDATION_FAILURE)
+                                After the email is sent, any fatal validation (ERROR, or a FAIL that is not severity WARN) throws ReportProcessingException(VALIDATION_FAILURE)
                                 → RptRefer FAILED. Results go to the log and the email only (no table). Reruns redo everything.
 datasource/SourceTransformChainAssembler.java Assembles LOOKUP/GROUP_BY/SORT_BY per source; loads lookup views.
 notification/SmtpReportEmailAdapter.java SMTP impl of ReportEmailAdapter. MimeMultipart for attachments.
@@ -922,6 +922,7 @@ Main.runReportProcessing(options)
     │
     ├─ Phase 6b: Validations (optional — `validations` in the report config; before staged data is cleared)
     │   └─ for each validation: run its query (+ `expected` query) → ReportValidationEvaluator.evaluate → PASS / FAIL / ERROR
+    │      (an output with `skip_if_empty` and no rows was already skipped in Phase 5: no file, no RptOutput row, no attachment)
     │      (ERROR = could not be evaluated, counts as failed; the rest still run; results are logged)
     │   then BigQueryReportCheckpointAdapter.clearStagedData(rptId)  → DELETE FROM RptStageDa WHERE map_id IN (...)
     │
@@ -932,7 +933,7 @@ Main.runReportProcessing(options)
     │   ├─ emailUtility.SetEmailParams(fromAddress, subject, toList, ccList, encrypted) → EmailParams
     │   └─ emailUtility.CreateEmailRequest(emailParams, body, attachments)
     │
-    ├─ any validation failed/errored → ReportProcessingException(VALIDATION_FAILURE), after the email above was sent
+    ├─ any fatal validation (ERROR, or FAIL not severity WARN) → ReportProcessingException(VALIDATION_FAILURE), after the email above was sent
     │
     └─ BigQueryReportCheckpointAdapter.updateStatus(rptId, COMPLETED)
        or updateStatus(rptId, FAILED) if any phase threw (including VALIDATION_FAILURE)
@@ -1092,7 +1093,8 @@ to `BigQuerySourceTransform`'s own name-only preview-query fallback.
                    "from_address": "pipeline-alerts@example.com", "encrypted": false},
   "output_bq_table":       "project.dataset.daily_trades_report",
   "output_bq_input_alias": "summary",
-  "validations":  [{"name": "total_ok", "query": "SELECT SUM(total) FROM {summary}", "operator": ">=", "expected": 1000000, "tolerance": {"abs": 0.01}}],
+  "validations":  [{"name": "total_ok", "query": "SELECT SUM(total) FROM {summary}", "operator": ">=", "expected": 1000000, "tolerance": {"abs": 0.01},
+                    "pass_message": "Total reconciles", "fail_message": "Total {actual} is below {expected}", "severity": "WARN"}],
   "email_rules":  [{"name": "brk", "when": {"fail": "total_ok"}, "template": "break"}, {"when": "DEFAULT", "template": "ok"}],
   "email_templates": {"break": {"to_list": ["ops@example.com"], "subject_template": "BREAK {total_ok.actual} vs {total_ok.expected}", "body_template": "{validation.summary}"},
                       "ok":    {"to_list": ["ops@example.com"], "subject_template": "OK {periodId}", "attach_outputs": false}},

@@ -52,6 +52,25 @@ public final class ReportValidation implements Serializable {
         }
     }
 
+    /**
+     * What a failed (not errored) check does to the report. {@code FAIL} (default) fails the report
+     * after the email is sent; {@code WARN} still counts as failed for the email (table, rule
+     * selection) but the report finishes {@code COMPLETED}. A check that cannot be evaluated
+     * (ERROR) always fails the report, whatever the severity.
+     */
+    public enum Severity {
+        FAIL, WARN;
+
+        public static Severity parse(String text) {
+            if (text == null || text.isBlank()) return FAIL;
+            try {
+                return valueOf(text.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Unknown validation severity '" + text + "' — expected FAIL or WARN");
+            }
+        }
+    }
+
     /** An expected value: a literal (tokens allowed) or a query returning one value. */
     public static final class ValueSource implements Serializable {
         private static final long serialVersionUID = 1L;
@@ -76,9 +95,19 @@ public final class ReportValidation implements Serializable {
     public final BigDecimal toleranceAbs;
     /** Tolerance as a percentage of the expected value, or null. */
     public final BigDecimal tolerancePct;
+    /** Text shown in the email for a PASS / FAIL ({@code {actual}} and {@code {expected}} allowed), or null for the generated text. */
+    public final String passMessage;
+    public final String failMessage;
+    public final Severity severity;
 
     public ReportValidation(String name, String query, Operator operator, List<ValueSource> expected,
                             BigDecimal toleranceAbs, BigDecimal tolerancePct) {
+        this(name, query, operator, expected, toleranceAbs, tolerancePct, null, null, Severity.FAIL);
+    }
+
+    public ReportValidation(String name, String query, Operator operator, List<ValueSource> expected,
+                            BigDecimal toleranceAbs, BigDecimal tolerancePct,
+                            String passMessage, String failMessage, Severity severity) {
         if (name == null || !NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("validation name '" + name
                 + "' must be letters, digits and underscores, starting with a letter");
@@ -115,7 +144,12 @@ public final class ReportValidation implements Serializable {
         this.expected     = Collections.unmodifiableList(expected);
         this.toleranceAbs = toleranceAbs;
         this.tolerancePct = tolerancePct;
+        this.passMessage  = passMessage == null || passMessage.isBlank() ? null : passMessage;
+        this.failMessage  = failMessage == null || failMessage.isBlank() ? null : failMessage;
+        this.severity     = severity != null ? severity : Severity.FAIL;
     }
+
+    public boolean isWarnOnly() { return severity == Severity.WARN; }
 
     public boolean hasTolerance() { return toleranceAbs != null || tolerancePct != null; }
 }

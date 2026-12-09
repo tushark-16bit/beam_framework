@@ -221,7 +221,8 @@ Resolved in this order, in source queries, BnC queries and report SQL:
    `%periodStart%` style is identical, for queries where `{}` clashes.
 3. **`date_params`** (configured): `[{"token":"{label}","source":"PERIOD_END","format":"MMM-yy","case":"UPPER"}]`.
    `source`: `PERIOD_ID PERIOD_START PERIOD_END RUN_DATE`; `case`: `UPPER LOWER AS_IS`; optional `apply_to`
-   (a report `step_name`, `bq_query`, or `bnc_query`).
+   (a report `step_name`, `bq_query`, `bnc_query`, or `email` for the report's email subject/body — no
+   `apply_to` means every query **and** every email, so `{reportingDate}` with `dd/MM/yyyy` works in a subject).
 4. **Custom tokens**: `query_params` plus `--customParamsJson` (the CLI value wins).
 
 An unknown `{name}` is left unchanged and a WARN lists it in the driver log. Substituted values are plain
@@ -319,6 +320,11 @@ A step can use several aliases to join sources.
 |---|---|---|
 | `GCS` (default) | `input_alias`, `output_format` (`CSV`/`JSON`), `gcs_path`; optional `file_prefix`, `file_suffix`, `include_header` | file `gcs_path` + `file_prefix` + `{reportName}_{periodId}_{runDate}` + `file_suffix` + `.csv/.json`; attachable to the email |
 | `BQ` | `bq_sink_table` | copy of the result to that table |
+
+Any output can also set `"skip_if_empty": true` (default `false`): when its `input_alias` has **no rows**, nothing
+is written — no file, no `RptOutput` row, nothing attached to the email (a log line says so). Use it for
+exception reports ("unmatched records") that should only exist when there is something to show. To create a
+file only when a query returns data, make that query a transform step and point the output at its `output_alias`.
 | `API` | `api_endpoint` | **not implemented yet**: a warning is logged and nothing is sent |
 
 ### 8.4 Email
@@ -345,8 +351,8 @@ Failure reasons (`ReportProcessingException.reason`): `CONFIG_NOT_FOUND`, `PREPR
 
 Optional. After the outputs are written the report can check its results and choose the email to send
 from the outcome. **A failed validation fails the report** (`RptRefer` = `FAILED`,
-reason `VALIDATION_FAILURE`), but the selected email is sent first. With no `validations` block nothing
-changes.
+reason `VALIDATION_FAILURE`), but the selected email is sent first — unless the validation is
+`"severity": "WARN"` (below). With no `validations` block nothing changes.
 
 ```json
 "validations": [
@@ -373,7 +379,7 @@ changes.
 }
 ```
 
-**A validation** (`name`, `query`, `operator`, `expected`; `tolerance` optional)
+**A validation** (`name`, `query`, `operator`, `expected`; `tolerance`, `pass_message`, `fail_message`, `severity` optional)
 - `name`: letters, digits, `_`, starts with a letter, unique; `validation` is reserved.
 - `query`: returns **one value** (the first column of the last row). It may use report aliases
   (`{summary}`, or a data-source alias), the standard tokens, `date_params` (an entry's `apply_to` can name
@@ -386,6 +392,14 @@ changes.
 - `tolerance`: `{"abs": n}` **or** `{"pct": n}` (percent of the expected value), never both, never negative.
   It widens the pass region: `=` ±tol, `!=` outside ±tol, `>=` allows `expected − tol`, `<=` allows
   `expected + tol`, `BETWEEN` widens both ends. Not allowed with `>` or `<`.
+- `pass_message` / `fail_message`: the text shown in the email table and `{<name>.message}` instead of the
+  generated one (`{actual}` and `{expected}` can be used inside). An `ERROR` always shows its technical reason.
+- `severity`: `FAIL` (default) or `WARN`. A `WARN` validation that fails is **still reported as failed** in the
+  email (table, `{<name>.status}`, rule selection) but the report finishes `COMPLETED`. Use it for findings to
+  review (e.g. unmatched records in a reconciliation) rather than a broken report. An `ERROR` (cannot be
+  evaluated) fails the report whatever the severity. Any other value fails the config load.
+- The query must return **exactly one row** (an aggregate such as `COUNT(*)` / `SUM(…)`): the last row of an
+  unordered result is the one used.
 - Numbers compare exactly. `=` / `!=` fall back to a text comparison if either side is not a number; every
   other operator needs numbers.
 
@@ -410,7 +424,16 @@ template from `email_templates`; a template has the same fields as `email` plus 
 **Email tokens** (subject and body, in addition to the usual ones): `{<name>.actual}`, `{<name>.expected}`,
 `{<name>.status}` (`PASS`/`FAIL`/`ERROR`), `{<name>.message}`; `{validation.status}` (`ALL_PASS` or
 `ANY_FAIL`), `{validation.failed}` (comma list), `{validation.summary}` (one line per validation; in the
-body lines are separated by `<br/>`). Values are HTML-escaped in the body.
+body lines are separated by `<br/>`), `{validation.table}` (an HTML table with the columns **Process Key**
+(the validation name), **Message**, **Check Status**; plain `name | message | status` text in a subject).
+Values are HTML-escaped in the body. The report's `date_params` also apply to the subject and body (see §6).
+
+**Worked example — reconciliation email** (one table; files only when something is unmatched):
+`transforms` produce `unmatchedDb` and `unmatchedFile` (rows only when unmatched); `outputs` for each use
+`"skip_if_empty": true`; one validation per check, e.g. `{"name":"Fx_Unmatched_Db_Record","query":"SELECT COUNT(*) FROM {unmatchedDb}","operator":"=","expected":0,"severity":"WARN","pass_message":"No unmatched Records found in Quantum DB","fail_message":"{actual} unmatched Records found in Quantum DB"}`;
+`email_rules` `[{"when":"ALL_PASS","template":"ok"},{"when":"DEFAULT","template":"break"}]` with `ok` →
+`"attach_outputs": false` and `break` → `"attach_outputs": true`, both with `{validation.table}` in the body.
+A clean day sends the table alone; otherwise only the output files that actually have rows are attached.
 
 **Where to read the results:** the driver/worker log (one line per validation, the rule that matched, and
 the failure message) and the email. Results are not stored in a table.
@@ -536,7 +559,7 @@ copy into the BigQuery console.
 | `STAGING_FAILURE` | copying source pages into `RptStageDa` failed | check `DaRec` has rows for that `da_id` |
 | `TRANSFORM_FAILURE` | a step's SQL failed | the failing step and resolved SQL are in the log; check aliases and `JSON_VALUE` keys (FILE = letters) |
 | `OUTPUT_FAILURE` | an export failed, or `bq_sink_table is required for BQ output` / `api_endpoint is required for API output` | fix the `outputs` entry |
-| `VALIDATION_FAILURE` | one or more `validations` failed or errored. The report is `FAILED` **after** its email was sent. The message lists each failing validation with the comparison, e.g. `950 >= 1000 does not hold`; `ERROR` entries say why they could not be evaluated | fix the data or the expectation; rerun |
+| `VALIDATION_FAILURE` | one or more `validations` failed or errored (a `severity: WARN` failure does not count; an error always does). The report is `FAILED` **after** its email was sent. The message lists each failing validation with the comparison, e.g. `950 >= 1000 does not hold`; `ERROR` entries say why they could not be evaluated | fix the data or the expectation; rerun |
 | `EMAIL_FAILURE` | the email could not be built or sent, e.g. no file matching `reportName_periodId` in the output folder | check the export wrote the file and the name contains the stem |
 | email silently not sent | no `EmailSendUtility` configured (a WARN is logged) | configure it |
 | report not run, no `RptRefer` row | schedule outcome other than `ELIGIBLE`, or already `COMPLETED` | §5.2; `--manualOverrun` for the latter |

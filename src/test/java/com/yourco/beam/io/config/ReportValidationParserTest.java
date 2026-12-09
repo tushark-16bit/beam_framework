@@ -159,4 +159,20 @@ class ReportValidationParserTest {
             () -> config("[{\"name\":\"a\",\"query\":\"q\",\"operator\":\"=\",\"expected\":1},"
                        + "{\"name\":\"a\",\"query\":\"q\",\"operator\":\"=\",\"expected\":2}]", "[]", "{}"));
     }
+
+    @Test
+    void parsesSeverityAndCustomMessages() {
+        List<ReportValidation> vs = ReportValidationParser.parseValidations(j("""
+            [{"name":"a","query":"SELECT 1","operator":"=","expected":0,
+              "pass_message":"None found","fail_message":"Found {actual}","severity":"warn"},
+             {"name":"b","query":"SELECT 1","operator":"=","expected":0}]"""));
+        assertEquals("None found", vs.get(0).passMessage);
+        assertEquals("Found {actual}", vs.get(0).failMessage);
+        assertEquals(ReportValidation.Severity.WARN, vs.get(0).severity);
+        assertTrue(vs.get(0).isWarnOnly());
+        assertEquals(ReportValidation.Severity.FAIL, vs.get(1).severity);   // default
+        assertEquals(null, vs.get(1).passMessage);
+        assertThrows(IllegalArgumentException.class, () -> ReportValidationParser.parseValidations(j(
+            "[{\"name\":\"a\",\"query\":\"SELECT 1\",\"operator\":\"=\",\"expected\":0,\"severity\":\"MAYBE\"}]")));
+    }
 }

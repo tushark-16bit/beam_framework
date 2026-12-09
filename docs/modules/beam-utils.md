@@ -404,4 +404,6 @@ Standard namespace convention:
 
 ### `validation/ReportValidationEvaluator`
 
-Pure rules for a report's post-validation step: `evaluate(validation, actual, expectedValues)` → `ValidationOutcome` (`PASS`/`FAIL`/`ERROR`) using exact `BigDecimal` comparison, tolerance (abs, or pct of expected) and a text fallback for `=`/`!=`; `selectRule()` (first matching email rule); `emailTokens(results, html)` and `applyTokens()`. `ERROR` is never a pass. Tests: `ReportValidationEvaluatorTest`.
+Pure rules for a report's post-validation step: `evaluate(validation, actual, expectedValues)` → `ValidationOutcome` (`PASS`/`FAIL`/`ERROR`) using exact `BigDecimal` comparison, tolerance (abs, or pct of expected) and a text fallback for `=`/`!=`; `selectRule()` (first matching email rule); `emailTokens(results, html)` (incl. `{validation.table}` — Process Key / Message / Check Status) and `applyTokens()`. Custom `pass_message`/`fail_message` replace the generated message; `ValidationOutcome.fatal()` / `anyFatal()` decide what fails the report (an `ERROR`, or a `FAIL` that is not `severity: WARN`) while `anyFailed()` (WARN included) drives the email. `ERROR` is never a pass. Tests: `ReportValidationEvaluatorTest`.
+
+`QueryParameterResolver.applyDateParams(text, dates, dateParams, scope)` resolves only the configured `date_params` for a scope in text that has other tokens of its own (used for the report email, scope `email`).
