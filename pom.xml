@@ -8,44 +8,23 @@
     <groupId>com.yourco.beam</groupId>
     <artifactId>beam-pipeline-framework</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <packaging>pom</packaging>
-    <name>Beam Pipeline Framework — Parent</name>
+    <packaging>jar</packaging>
+    <name>Beam Pipeline Framework</name>
     <description>
         Configurable, plug-and-play Apache Beam ETL pipeline framework for GCP Dataflow.
         Triggered by Apache Airflow DAGs. Supports BigQuery, GCS, and Pub/Sub.
     </description>
 
     <!--
-    ╔══════════════════════════════════════════════════════════════════╗
-    ║  MODULE OVERVIEW                                                 ║
-    ║                                                                  ║
-    ║  beam-core        Pure contracts: options, transform SPI,        ║
-    ║                   retry policies, shared models. No GCP deps.   ║
-    ║                                                                  ║
-    ║  beam-io          Source/sink connectors: BigQuery, GCS,         ║
-    ║                   Pub/Sub. Depends on beam-core only.            ║
-    ║                                                                  ║
-    ║  beam-transforms  Built-in transform library (filter-nulls,      ║
-    ║                   mask-pii, etc). The extension point for        ║
-    ║                   custom transforms. Depends on beam-core        ║
-    ║                   and beam-utils.                                ║
-    ║                                                                  ║
-    ║  beam-utils       Shared utilities: BQ schema, GCS helpers,      ║
-    ║                   row validation, Secret Manager, calendar,      ║
-    ║                   date helpers, metrics. No Beam pipeline code.  ║
-    ║                                                                  ║
-    ║  beam-runner      Entry point only. Wires all modules together.  ║
-    ║                   Produces the deployable fat JAR.               ║
-    ╚══════════════════════════════════════════════════════════════════╝
-    -->
+    Single-module build. What used to be separate Maven modules are now package groups under
+    com.yourco.beam (dependency direction is a convention, not compiler-enforced — see CLAUDE.md §5):
 
-    <modules>
-        <module>beam-core</module>
-        <module>beam-io</module>
-        <module>beam-utils</module>
-        <module>beam-transforms</module>
-        <module>beam-runner</module>
-    </modules>
+      core        options, context, transform, retry, exception, model.*   — contracts, no GCP code
+      io          io.*                                                      — source/sink connectors, BQ/GCS adapters
+      utils       utils.*                                                   — stateless helpers (dates, query tokens, BnC rules, GCS)
+      transforms  transforms.*                                              — built-in transform library
+      runner      runner.*                                                  — Main + pipeline factories
+    -->
 
     <properties>
         <java.version>17</java.version>
@@ -66,32 +45,25 @@
         <poi.version>5.2.5</poi.version>
         <jackson.version>2.16.1</jackson.version>
         <angus-mail.version>2.0.2</angus-mail.version>
+
+        <!-- Quality plugins -->
+        <enforcer.version>3.4.1</enforcer.version>
+        <jacoco.version>0.8.11</jacoco.version>
+        <spotbugs.plugin.version>4.8.3.1</spotbugs.plugin.version>
+        <checkstyle.plugin.version>3.3.1</checkstyle.plugin.version>
+        <checkstyle.version>10.12.7</checkstyle.version>
+        <spotless.version>2.43.0</spotless.version>
+        <pmd.plugin.version>3.21.2</pmd.plugin.version>
+
+        <!-- Artifactory repository URLs — override on CLI or in settings.xml:
+             mvn deploy -Dartifactory.releases.url=https://your-org.jfrog.io/artifactory/libs-release-local
+                        -Dartifactory.snapshots.url=https://your-org.jfrog.io/artifactory/libs-snapshot-local -->
+        <artifactory.releases.url>https://your-org.jfrog.io/artifactory/libs-release-local</artifactory.releases.url>
+        <artifactory.snapshots.url>https://your-org.jfrog.io/artifactory/libs-snapshot-local</artifactory.snapshots.url>
     </properties>
 
     <dependencyManagement>
         <dependencies>
-
-            <!-- ── Internal modules ──────────────────────────────────────── -->
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-core</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-io</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-utils</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.yourco.beam</groupId>
-                <artifactId>beam-transforms</artifactId>
-                <version>${project.version}</version>
-            </dependency>
 
             <!-- ── Apache Beam ───────────────────────────────────────────── -->
             <dependency>
@@ -139,9 +111,26 @@
             </dependency>
 
             <!-- ── JSON for API response parsing ────────────────────────── -->
+            <!-- jackson-core/jackson-annotations pinned alongside jackson-databind: without
+                 this, Maven's nearest-wins mediation can resolve an older transitively-pulled
+                 jackson-core (e.g. 2.14.x via Beam SDK) against this newer jackson-databind,
+                 which throws NoClassDefFoundError at class-init time (jackson-databind's
+                 TokenBuffer references classes, e.g. StreamReadConstraints, only present in a
+                 matching jackson-core version) — including in PipelineOptionsFactory's own
+                 static initializer, i.e. the very first line of Main.java. -->
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-databind</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
 
@@ -181,12 +170,25 @@
         </dependencies>
     </dependencyManagement>
 
-    <!-- Dependencies inherited by every child module -->
     <dependencies>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
+        <!-- Apache Beam -->
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-sdks-java-core</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-sdks-java-io-google-cloud-platform</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-runners-google-cloud-dataflow-java</artifactId></dependency>
+        <dependency><groupId>org.apache.beam</groupId><artifactId>beam-runners-direct-java</artifactId></dependency>
+        <!-- GCP clients (versions from the libraries BOM) -->
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-bigquery</artifactId></dependency>
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-storage</artifactId></dependency>
+        <dependency><groupId>com.google.cloud</groupId><artifactId>google-cloud-secretmanager</artifactId></dependency>
+        <!-- File parsing, JSON, mail -->
+        <dependency><groupId>org.apache.commons</groupId><artifactId>commons-csv</artifactId></dependency>
+        <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml</artifactId></dependency>
+        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+        <dependency><groupId>org.eclipse.angus</groupId><artifactId>angus-mail</artifactId></dependency>
+        <!-- Logging -->
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-simple</artifactId></dependency>
+        <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -194,7 +196,91 @@
         </dependency>
     </dependencies>
 
+    <distributionManagement>
+        <repository>
+            <id>artifactory-releases</id>
+            <name>Artifactory Releases</name>
+            <url>${artifactory.releases.url}</url>
+        </repository>
+        <snapshotRepository>
+            <id>artifactory-snapshots</id>
+            <name>Artifactory Snapshots</name>
+            <url>${artifactory.snapshots.url}</url>
+        </snapshotRepository>
+    </distributionManagement>
+
     <build>
+        <finalName>beam-runner-${project.version}</finalName>
+        <plugins>
+            <!--
+                Shade plugin builds the fat JAR submitted to Dataflow.
+                ServicesResourceTransformer is CRITICAL: it merges all
+                META-INF/services/* files from all JARs into one,
+                preserving SPI registration across all modules.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.1</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <!-- Prevents dependency-reduced-pom.xml from being written.
+                                 Without this, Artifactory (if deploy is ever re-enabled) would
+                                 store a POM with stripped dependencies, breaking consumers. -->
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>com.yourco.beam.runner.Main</mainClass>
+                                </transformer>
+                                <!-- MUST have this or SPI breaks in the fat JAR -->
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                            <shadedArtifactAttached>true</shadedArtifactAttached>
+                            <!-- keep the pre-merge jar name so Flex Template / Airflow references still work -->
+                            <outputFile>${project.build.directory}/beam-runner-${project.version}-bundled.jar</outputFile>
+                            <shadedClassifierName>bundled</shadedClassifierName>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>com.github.spotbugs</groupId>
+                <artifactId>spotbugs-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-pmd-plugin</artifactId>
+            </plugin>
+        </plugins>
         <pluginManagement>
             <plugins>
                 <plugin>
@@ -211,6 +297,152 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.2.3</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.3.0</version>
+                    <executions>
+                        <execution>
+                            <id>attach-sources</id>
+                            <goals><goal>jar-no-fork</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <version>${enforcer.version}</version>
+                    <executions>
+                        <execution>
+                            <id>enforce-baseline</id>
+                            <goals><goal>enforce</goal></goals>
+                            <configuration>
+                                <rules>
+                                    <requireJavaVersion><version>[17,)</version></requireJavaVersion>
+                                    <requireMavenVersion><version>[3.6.3,)</version></requireMavenVersion>
+                                    <!-- CLAUDE.md §12: no JDBC / SQL database connections, ever -->
+                                    <bannedDependencies>
+                                        <excludes>
+                                            <exclude>mysql:mysql-connector-java</exclude>
+                                            <exclude>com.mysql:mysql-connector-j</exclude>
+                                            <exclude>org.postgresql:postgresql</exclude>
+                                            <exclude>com.oracle.database.jdbc</exclude>
+                                            <exclude>com.microsoft.sqlserver:mssql-jdbc</exclude>
+                                            <exclude>org.mariadb.jdbc:mariadb-java-client</exclude>
+                                        </excludes>
+                                        <message>No JDBC drivers — all config and data flow through BigQuery (CLAUDE.md §12).</message>
+                                    </bannedDependencies>
+                                </rules>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.jacoco</groupId>
+                    <artifactId>jacoco-maven-plugin</artifactId>
+                    <version>${jacoco.version}</version>
+                    <executions>
+                        <execution>
+                            <id>jacoco-prepare</id>
+                            <goals><goal>prepare-agent</goal></goals>
+                        </execution>
+                        <!-- Report only — no check goal, no threshold. Output: target/site/jacoco -->
+                        <execution>
+                            <id>jacoco-report</id>
+                            <phase>test</phase>
+                            <goals><goal>report</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>com.github.spotbugs</groupId>
+                    <artifactId>spotbugs-maven-plugin</artifactId>
+                    <version>${spotbugs.plugin.version}</version>
+                    <configuration>
+                        <effort>Default</effort>
+                        <threshold>High</threshold>
+                        <failOnError>false</failOnError>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>spotbugs-check</id>
+                            <phase>verify</phase>
+                            <goals><goal>check</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-checkstyle-plugin</artifactId>
+                    <version>${checkstyle.plugin.version}</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.puppycrawl.tools</groupId>
+                            <artifactId>checkstyle</artifactId>
+                            <version>${checkstyle.version}</version>
+                        </dependency>
+                    </dependencies>
+                    <configuration>
+                        <configLocation>${maven.multiModuleProjectDirectory}/config/checkstyle.xml</configLocation>
+                        <includeTestSourceDirectory>false</includeTestSourceDirectory>
+                        <consoleOutput>true</consoleOutput>
+                        <failOnViolation>false</failOnViolation>
+                        <violationSeverity>error</violationSeverity>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>checkstyle-check</id>
+                            <phase>verify</phase>
+                            <goals><goal>check</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>com.diffplug.spotless</groupId>
+                    <artifactId>spotless-maven-plugin</artifactId>
+                    <version>${spotless.version}</version>
+                    <configuration>
+                        <java>
+                            <includes>
+                                <include>src/**/*.java</include>
+                            </includes>
+                            <removeUnusedImports/>
+                            <trimTrailingWhitespace/>
+                            <endWithNewline/>
+                        </java>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>spotless-check</id>
+                            <phase>verify</phase>
+                            <goals><goal>check</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-pmd-plugin</artifactId>
+                    <version>${pmd.plugin.version}</version>
+                    <configuration>
+                        <rulesets>
+                            <ruleset>${maven.multiModuleProjectDirectory}/config/pmd-ruleset.xml</ruleset>
+                        </rulesets>
+                        <targetJdk>17</targetJdk>
+                        <failOnViolation>false</failOnViolation>
+                        <printFailingErrors>true</printFailingErrors>
+                        <minimumTokens>120</minimumTokens>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>pmd-check</id>
+                            <phase>verify</phase>
+                            <goals>
+                                <goal>check</goal>
+                                <goal>cpd-check</goal>
+                            </goals>
+                        </execution>
+                    </executions>
                 </plugin>
             </plugins>
         </pluginManagement>

@@ -1,0 +1,194 @@
+# beam-transforms
+
+Built-in pluggable transform library. This is the primary extension point —
+add new transforms here (or in your own separate JAR) without modifying any
+other module.
+
+---
+
+## Built-in transforms
+
+| Name (use in `--transformChain`) | Class | What it does |
+|---|---|---|
+| `filter-nulls` | `FilterNullsTransform` | Drops rows with any null field; routes dropped rows to DLQ with a counter metric |
+| `mask-pii` | `MaskPiiTransform` | SHA-256 hashes fields listed in `--piiFields`; configurable at runtime |
+| `enrich-from-api` | `EnrichFromExternalApiTransform` | **Sample** showing the `@Setup`/`@Teardown` lifecycle pattern for HTTP clients |
+
+## Per-source data transforms (`source/` sub-package)
+
+These transforms are assembled into a per-source chain by `SourceTransformChainAssembler`
+in beam-runner. They run after the data is fetched from the source and before the data
+is written to the per-source output table.
+
+| Class | Transform type in DB | What it does |
+|---|---|---|
+| `GroupByTransform` | `GROUP_BY` | Groups rows by fields; applies SUM/COUNT/AVG/MIN/MAX aggregations. Output schema = group key fields + aggregated fields. |
+| `SortByTransform` | `SORT_BY` | Per-bundle sort. **Not global** — use a BQ view with `ORDER BY` for global ordering. Logs a warning when used. |
+| `LookupEnrichTransform` | `LOOKUP` | Left-joins rows with a pre-built side input. Accepts `PCollectionView<Map<String,String>>` (key → JSON of lookup row). Name collisions prefixed with `lookup_`. |
+
+The side input for `LookupEnrichTransform` is built by `SourceTransformChainAssembler`:
+- `BQ` lookup: read via `BigQueryIO.readTableRows()` as part of the pipeline graph (the only
+  lookup source type — there is no JDBC in this framework, see `CLAUDE.md` §12)
+
+## Side-effect transforms
+
+Side effects branch off the main pipeline and run concurrently — they produce `PDone`
+(no data output) and are used for notifications, audit logging, and status updates.
+
+| Class | Input Row schema | What it does |
+|---|---|---|
+| `side/SideEffectEmailTransform` | `to`, `subject`, `body`, `cc` (optional) | Sends SMTP email per row; SMTP host/port/secret-id/from-address passed to its constructor (e.g. from a `SourceFailureEmailConfig`), Secret Manager fetched per worker in `@Setup` |
+
+```java
+// Wire a side effect into any pipeline factory:
+PCollection<Row> notifications = successRows.apply("BuildNotification", myTransform);
+notifications.apply("SendEmail",
+    new SideEffectEmailTransform(smtpHost, smtpPort, smtpPasswordSecretId, fromAddress));
+```
+
+## SideInputFactory — sharing data with transforms
+
+`SideInputFactory` creates `PCollectionView` instances from driver-JVM data
+(lists, maps, singletons) so transforms can access them as side inputs:
+
+```java
+// Create a view from a list fetched in driver JVM
+PCollectionView<List<SourceConfig>> configView =
+    SideInputFactory.asList(pipeline, "SourceConfigs", configs,
+                            SerializableCoder.of(SourceConfig.class));
+
+// Pass to any DoFn that needs per-element config access
+rows.apply("Enrich", ParDo.of(new MyFn(configView)).withSideInputs(configView));
+```
+
+Use `asSingleton()`, `asList()`, or `asMap()` depending on the access pattern.
+
+---
+
+## How transforms are registered
+
+Transforms are declared and constructed explicitly — there is no `ServiceLoader` discovery
+(CLAUDE.md §12). `PipelineFactory` (`beam-runner`) is the one place they are listed:
+
+```java
+TransformRegistry.of(new FilterNullsTransform(), new MaskPiiTransform(),
+                     new EnrichFromExternalApiTransform());
+```
+
+---
+
+## Adding a new built-in transform
+
+### Step 1 — Create the class
+
+```java
+// src/main/java/com/yourco/beam/transforms/MyNewTransform.java
+public final class MyNewTransform implements BeamTransform {
+
+    private static final long serialVersionUID = 1L;
+
+    @Override
+    public String name() { return "my-new-transform"; }   // used in --transformChain
+
+    @Override
+    public PTransform<PCollection<Row>, PCollectionTuple> toComposite(FrameworkOptions options) {
+        String myFlag = options.getMyFlag();               // read your own options here
+        return new MyComposite(myFlag);
+    }
+
+    // Named static inner class — required for Beam serialization
+    public static final class MyComposite
+            extends PTransform<PCollection<Row>, PCollectionTuple> {
+
+        private final String config;
+
+        public MyComposite(String config) { this.config = config; }
+
+        @Override
+        public PCollectionTuple expand(PCollection<Row> input) {
+            PCollectionTuple result = input.apply("MyStep",
+                ParDo.of(new MyDoFn(config))
+                     .withOutputTags(SUCCESS_TAG, TupleTagList.of(DEAD_LETTER_TAG)));
+            result.get(SUCCESS_TAG).setRowSchema(input.getSchema());
+            return result;
+        }
+    }
+
+    // Named static DoFn — required for Beam serialization
+    public static final class MyDoFn extends DoFn<Row, Row> {
+        private final String config;
+        public MyDoFn(String config) { this.config = config; }
+
+        @ProcessElement
+        public void processElement(@Element Row row, MultiOutputReceiver out) {
+            try {
+                // ... your logic ...
+                out.get(SUCCESS_TAG).output(row);
+            } catch (Exception e) {
+                out.get(DEAD_LETTER_TAG).output(FailedRecord.of(row, e, 1));
+            }
+        }
+    }
+}
+```
+
+### Step 2 — Register it
+
+Add `new MyNewTransform()` to the `TransformRegistry.of(...)` list in `beam-runner`'s `PipelineFactory`.
+
+### Step 3 — Use it
+
+```bash
+--transformChain=filter-nulls,my-new-transform,mask-pii
+```
+
+That's the entire change required. No framework code touched.
+
+---
+
+## Adding a transform from a separate project
+
+Create your own Maven project depending on `beam-core`, add it as a dependency of
+`beam-runner/pom.xml`, and add `new MyTransform()` to the `TransformRegistry.of(...)` list in
+`PipelineFactory`. Nothing is discovered automatically.
+
+---
+
+## The @Setup / @Teardown lifecycle (EnrichFromExternalApiTransform)
+
+For transforms that need non-serializable resources (HTTP clients, DB connections):
+
+```
+serialized DoFn → shipped to worker → deserialized
+                                              ↓
+                                         @Setup (create HttpClient, JDBC connection, etc.)
+                                              ↓
+                                    @ProcessElement × N (use the resource)
+                                              ↓
+                                        @Teardown (close/cleanup)
+```
+
+Key rule: **declare the resource as `transient`** so it's excluded from serialization.
+`@Setup` recreates it on each worker. See `EnrichFromExternalApiTransform` for a
+complete annotated example.
+
+---
+
+## Output contract
+
+Every transform MUST output to both tags or Beam will throw at runtime:
+- `BeamTransform.SUCCESS_TAG` — successfully processed rows
+- `BeamTransform.DEAD_LETTER_TAG` — failed rows (as `FailedRecord`)
+
+If your transform cannot produce failures, output an empty PCollection for the
+dead-letter tag:
+```java
+PCollection<FailedRecord> emptyDlq = input.getPipeline()
+    .apply(Create.empty(SerializableCoder.of(FailedRecord.class)));
+return PCollectionTuple.of(SUCCESS_TAG, ...).and(DEAD_LETTER_TAG, emptyDlq);
+```
+
+
+### Worker logging wrapper
+
+Every DoFn `@ProcessElement` in this module calls `WorkerLogging.open(pipelineOptions)` first and `WorkerLogging.close()` in a `finally` (beam-core `context/WorkerLogging`, which attaches/clears the request id and is the single hook for a deployment's own worker-logging setup/teardown). New DoFns must follow the same shape.
