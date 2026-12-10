@@ -41,13 +41,19 @@ class GtcReconSampleConfigTest {
     void sampleLoadsThroughTheRealParser() throws Exception {
         ReportConfig c = load();
         assertEquals(2, c.datasources.size());
-        assertEquals(6, c.transformSteps.size());
+        assertEquals(3, c.transformSteps.size());
         assertEquals(3, c.outputConfigs.size());
         assertEquals(5, c.validations.size());
         assertEquals(2, c.emailRules.size());
         assertEquals(2, c.emailTemplates.size());
         assertEquals(2, c.dateParams.size());
         assertTrue(c.runScheduleConfig.hasSchedule());
+        // outputs carry their own query and a name; ok attaches only the matched file, break all three
+        assertEquals(java.util.List.of("matched", "unmatched_file", "unmatched_db"),
+            c.outputConfigs.stream().map(o -> o.name).toList());
+        assertTrue(c.outputConfigs.stream().allMatch(o -> o.query != null && o.inputAlias == null));
+        assertEquals(java.util.List.of("matched"), c.emailTemplates.get("ok").attachOutputNames);
+        assertEquals(3, c.emailTemplates.get("break").attachOutputNames.size());
         // only the exception outputs are skipped when empty; the matched file is always written
         assertFalse(c.outputConfigs.get(0).skipIfEmpty);
         assertTrue(c.outputConfigs.get(1).skipIfEmpty && c.outputConfigs.get(2).skipIfEmpty);
@@ -58,7 +64,7 @@ class GtcReconSampleConfigTest {
         assertEquals(ReportValidation.Severity.FAIL, c.validations.get(4).severity);
         assertNotNull(c.emailTemplates.get("break"));
         assertTrue(c.emailTemplates.get("break").attachOutputs);
-        assertFalse(c.emailTemplates.get("ok").attachOutputs);
+        assertTrue(c.emailTemplates.get("ok").attachOutputs);
     }
 
     @Test
@@ -71,7 +77,11 @@ class GtcReconSampleConfigTest {
             aliases.add(s.outputAlias);
         }
         for (ReportOutputConfig o : c.outputConfigs) {
-            assertTrue(aliases.contains(o.inputAlias), "output alias " + o.inputAlias);
+            if (o.query != null) {
+                assertAliases(o.query, aliases, "output " + o.name);
+            } else {
+                assertTrue(aliases.contains(o.inputAlias), "output alias " + o.inputAlias);
+            }
         }
         for (ReportValidation v : c.validations) {
             assertAliases(v.query, aliases, "validation " + v.name);

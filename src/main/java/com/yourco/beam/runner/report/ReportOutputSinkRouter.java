@@ -119,6 +119,17 @@ public final class ReportOutputSinkRouter {
         String  fileName,
         String  contentType,
         Long    rowCount,
-        boolean hasAttachment
-    ) {}
+        boolean hasAttachment,
+        String  outputName
+    ) {
+        public OutputResult(String destination, String fileName, String contentType, Long rowCount,
+                            boolean hasAttachment) {
+            this(destination, fileName, contentType, rowCount, hasAttachment, null);
+        }
+
+        /** The same result tagged with the output's configured {@code name} (what email {@code attach_outputs} lists). */
+        public OutputResult withOutputName(String name) {
+            return new OutputResult(destination, fileName, contentType, rowCount, hasAttachment, name);
+        }
+    }
 }

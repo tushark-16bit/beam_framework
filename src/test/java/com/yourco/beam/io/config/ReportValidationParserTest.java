@@ -175,4 +175,22 @@ class ReportValidationParserTest {
         assertThrows(IllegalArgumentException.class, () -> ReportValidationParser.parseValidations(j(
             "[{\"name\":\"a\",\"query\":\"SELECT 1\",\"operator\":\"=\",\"expected\":0,\"severity\":\"MAYBE\"}]")));
     }
+
+    @Test
+    void attachOutputsAcceptsBooleanOrANameList() {
+        var templates = ReportValidationParser.parseEmailTemplates(j("""
+            {"all":  {"to_list":["a@x.com"]},
+             "none": {"to_list":["a@x.com"], "attach_outputs": false},
+             "some": {"to_list":["a@x.com"], "attach_outputs": ["matched","unmatched_db"]},
+             "empty":{"to_list":["a@x.com"], "attach_outputs": []}}"""));
+        assertTrue(templates.get("all").attaches("anything"));
+        assertTrue(!templates.get("none").attaches("anything"));
+        assertTrue(templates.get("some").attaches("matched") && !templates.get("some").attaches("other"));
+        assertEquals(java.util.List.of("matched", "unmatched_db"), templates.get("some").attachOutputNames);
+        assertTrue(!templates.get("empty").attachOutputs);
+        for (String bad : new String[] {"\"yes\"", "7", "{\"a\":1}", "[1]", "[\"\"]"}) {
+            assertThrows(IllegalArgumentException.class, () -> ReportValidationParser.parseEmailTemplates(
+                j("{\"t\":{\"to_list\":[\"a@x.com\"],\"attach_outputs\":" + bad + "}}")), bad);
+        }
+    }
 }

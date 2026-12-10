@@ -42,39 +42,13 @@
       "query_template": "WITH\nclientFundData AS (\n  SELECT JSON_VALUE(j, '$.ClientFundCode') AS ClientFundCode, JSON_VALUE(j, '$.ClientFundCodeValue') AS ClientFundCodeValue\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'ClientFundCodeLookup'\n),\ncollateralPaymentDirection AS (\n  SELECT JSON_VALUE(j, '$.CollateralPaymentDirection') AS CollateralPaymentDirection, JSON_VALUE(j, '$.CollateralPaymentDirectionValue') AS CollateralPaymentDirectionValue\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'CollateralPaymentDirectionLookup'\n),\ncounterParty AS (\n  SELECT JSON_VALUE(j, '$.CounterpartyLongName') AS CounterpartyLongName, JSON_VALUE(j, '$.Counterparty') AS Counterparty\n  FROM `prj-d-facoe-us.dw.prcs_parm_dtl` AS P\n  CROSS JOIN UNNEST(JSON_QUERY_ARRAY(P.parm_val_json_tx, '$')) AS j\n  WHERE P.parm_nm = 'CounterpartyLookup'\n),\nfileKeyed AS (\n  SELECT\n    ROW_NUMBER() OVER () AS file_row_no,\n    F0.*,\n    CF.ClientFundCodeValue, CPD.CollateralPaymentDirectionValue, CP.Counterparty,\n    (CF.ClientFundCode IS NOT NULL AND CPD.CollateralPaymentDirection IS NOT NULL AND CP.CounterpartyLongName IS NOT NULL) AS lookup_ok,\n    CONCAT(\n      COALESCE(CF.ClientFundCodeValue, ''),\n      COALESCE(CPD.CollateralPaymentDirectionValue, ''),\n      COALESCE(FORMAT('%.4f', SAFE_CAST(F0.`Collateral Value` AS NUMERIC)), ''),\n      COALESCE(F0.`Currency Code`, ''),\n      COALESCE(FORMAT_DATE('%Y-%m-%d', COALESCE(SAFE.PARSE_DATE('%Y%m%d', REGEXP_REPLACE(F0.`Value Date`, r'\\.0+$', '')), SAFE.PARSE_DATE('%Y-%m-%d', F0.`Value Date`))), ''),\n      COALESCE(CP.Counterparty, '')\n    ) AS `Match-Lookup`\n  FROM {fileRows} AS F0\n  LEFT JOIN clientFundData AS CF ON F0.`Client Fund Code` = CF.ClientFundCode\n  LEFT JOIN counterParty AS CP ON F0.`Counterparty long name` = CP.CounterpartyLongName\n  LEFT JOIN collateralPaymentDirection AS CPD ON F0.`Collateral Payment Direction` = CPD.CollateralPaymentDirection\n),\ndbKeyed AS (\n  SELECT ROW_NUMBER() OVER () AS db_row_no, D0.*\n  FROM {dbRows} AS D0\n)\nSELECT\n  CASE WHEN F.file_row_no IS NOT NULL AND D.db_row_no IS NOT NULL THEN 'MATCHED'\n       WHEN F.file_row_no IS NOT NULL THEN 'FILE_ONLY'\n       ELSE 'DB_ONLY' END AS recon_status,\n  F.lookup_ok,\n  F.* EXCEPT (Counterparty, lookup_ok),\n  F.Counterparty AS File_Counterparty,\n  D.* EXCEPT (Counterparty),\n  D.Counterparty AS DB_Counterparty\nFROM fileKeyed AS F\nFULL OUTER JOIN dbKeyed AS D ON F.`Match-Lookup` = D.`Quantum Key`",
       "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_recon",
       "query_params_json": {}
-    },
-    {
-      "step_order": 4,
-      "step_name": "matched",
-      "input_alias": "recon",
-      "output_alias": "matchedRows",
-      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'MATCHED'",
-      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_matched",
-      "query_params_json": {}
-    },
-    {
-      "step_order": 5,
-      "step_name": "file_only",
-      "input_alias": "recon",
-      "output_alias": "unmatchedFile",
-      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'FILE_ONLY'",
-      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_unmatched_file",
-      "query_params_json": {}
-    },
-    {
-      "step_order": 6,
-      "step_name": "db_only",
-      "input_alias": "recon",
-      "output_alias": "unmatchedDb",
-      "query_template": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'DB_ONLY'",
-      "output_bq_table": "prj-d-facoe-us.dw.rpt_gtc_fx_unmatched_db",
-      "query_params_json": {}
     }
   ],
   "outputs": [
     {
+      "name": "matched",
       "output_order": 1,
-      "input_alias": "matchedRows",
+      "query": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'MATCHED'",
       "sink_type": "GCS",
       "output_format": "CSV",
       "gcs_path": "gs://your-bucket/gtc_fx_recon/",
@@ -84,8 +58,9 @@
       "skip_if_empty": false
     },
     {
+      "name": "unmatched_file",
       "output_order": 2,
-      "input_alias": "unmatchedFile",
+      "query": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'FILE_ONLY'",
       "sink_type": "GCS",
       "output_format": "CSV",
       "gcs_path": "gs://your-bucket/gtc_fx_recon/",
@@ -95,8 +70,9 @@
       "skip_if_empty": true
     },
     {
+      "name": "unmatched_db",
       "output_order": 3,
-      "input_alias": "unmatchedDb",
+      "query": "SELECT * EXCEPT (lookup_ok) FROM {recon} WHERE recon_status = 'DB_ONLY'",
       "sink_type": "GCS",
       "output_format": "CSV",
       "gcs_path": "gs://your-bucket/gtc_fx_recon/",
@@ -109,7 +85,7 @@
   "validations": [
     {
       "name": "Fx_GTC_Matched_Record",
-      "query": "SELECT COUNT(*) FROM {matchedRows}",
+      "query": "SELECT COUNTIF(recon_status = 'MATCHED') FROM {recon}",
       "operator": ">",
       "expected": 0,
       "pass_message": "Matching Records found between Excel sheet and Quantum DB",
@@ -118,7 +94,7 @@
     },
     {
       "name": "Fx_GTC_Unmatched_Db_Record",
-      "query": "SELECT COUNT(*) FROM {unmatchedDb}",
+      "query": "SELECT COUNTIF(recon_status = 'DB_ONLY') FROM {recon}",
       "operator": "=",
       "expected": 0,
       "pass_message": "No unmatched Records found in Quantum DB",
@@ -127,7 +103,7 @@
     },
     {
       "name": "Fx_GTC_Unmatched_File_Record",
-      "query": "SELECT COUNT(*) FROM {unmatchedFile}",
+      "query": "SELECT COUNTIF(recon_status = 'FILE_ONLY') FROM {recon}",
       "operator": "=",
       "expected": 0,
       "pass_message": "No unmatched Records found in Excel File",
@@ -174,7 +150,9 @@
       "from_address": "pipeline-alerts@example.com",
       "subject_template": "GTC Daily FX Collateral Reconciliation Completed - {reportingDate}",
       "body_template": "Hi Team,<br/><br/>GTC Daily FX Collateral Reconciliation Completed Successfully<br/><br/>Additional Information:<br/>Processing Date : {processingDate}<br/>Reporting Date : {reportingDate}<br/>Refer the below table for validation details<br/><br/>{validation.table}<br/><br/>Finance Automation COE.",
-      "attach_outputs": false
+      "attach_outputs": [
+        "matched"
+      ]
     },
     "break": {
       "to_list": [
@@ -186,7 +164,11 @@
       "from_address": "pipeline-alerts@example.com",
       "subject_template": "GTC Daily FX Collateral Reconciliation - ACTION REQUIRED - {reportingDate}",
       "body_template": "Hi Team,<br/><br/>GTC Daily FX Collateral Reconciliation Completed with exceptions - the files for the exceptions are attached<br/><br/>Additional Information:<br/>Processing Date : {processingDate}<br/>Reporting Date : {reportingDate}<br/>Refer the below table for validation details<br/><br/>{validation.table}<br/><br/>Finance Automation COE.",
-      "attach_outputs": true
+      "attach_outputs": [
+        "matched",
+        "unmatched_file",
+        "unmatched_db"
+      ]
     }
   },
   "date_params": [

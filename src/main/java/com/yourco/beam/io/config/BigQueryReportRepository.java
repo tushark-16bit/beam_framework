@@ -249,6 +249,8 @@ public final class BigQueryReportRepository {
         List<ReportOutputConfig> result = new ArrayList<>();
         for (JsonNode out : node) {
             result.add(new ReportOutputConfig(
+                nullIfMissing(out, "name"),
+                nullIfMissing(out, "query"),
                 out.path("output_order").asInt(0),
                 out.path("input_alias").asText(null),
                 parseSinkType(out.path("sink_type").asText(null)),
@@ -278,7 +280,8 @@ public final class BigQueryReportRepository {
             nullIfMissing(node, "body_template"),
             nullIfMissing(node, "from_address"),
             node.path("encrypted").asBoolean(false),
-            node.path("attach_outputs").asBoolean(true));
+            ReportValidationParser.attachAll(node.path("attach_outputs")),
+            ReportValidationParser.attachNames(node.path("attach_outputs"), "email"));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

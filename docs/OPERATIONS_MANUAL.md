@@ -318,17 +318,28 @@ A step can use several aliases to join sources.
 
 | `sink_type` | Required | Result |
 |---|---|---|
-| `GCS` (default) | `input_alias`, `output_format` (`CSV`/`JSON`), `gcs_path`; optional `file_prefix`, `file_suffix`, `include_header` | file `gcs_path` + `file_prefix` + `{reportName}_{periodId}_{runDate}` + `file_suffix` + `.csv/.json`; attachable to the email |
-| `BQ` | `bq_sink_table` | copy of the result to that table |
-
-Any output can also set `"skip_if_empty": true` (default `false`): when its `input_alias` has **no rows**, nothing
-is written — no file, no `RptOutput` row, nothing attached to the email (a log line says so). Use it for
-exception reports ("unmatched records") that should only exist when there is something to show. To create a
-file only when a query returns data, make that query a transform step and point the output at its `output_alias`.
+| `GCS` (default) | **one of** `input_alias` or `query`; `output_format` (`CSV`/`JSON`), `gcs_path`; optional `name`, `file_prefix`, `file_suffix`, `include_header`, `skip_if_empty` | file `gcs_path` + `file_prefix` + `{reportName}_{periodId}_{runDate}` + `file_suffix` + `.csv/.json`; attachable to the email |
+| `BQ` | **one of** `input_alias` or `query`; `bq_sink_table` | copy of the result to that table |
 | `API` | `api_endpoint` | **not implemented yet**: a warning is logged and nothing is sent |
 
+**Where an output's rows come from — exactly one of:**
+- `input_alias`: the result of an earlier transform step (or a data source alias).
+- `query`: SQL run **when the file is made**, so no separate transform step or table is needed for it. It can use
+  aliases (`{recon}`), the standard tokens, the report's `date_params` (an entry's `apply_to` can name the output by
+  its `name`) and custom tokens. The result is written to a temporary table (named `tmp_<reportName>_<name or
+  outputN>` in the checkpoint dataset), exported, and the temporary table is dropped.
+Giving both, or neither, fails the config load (`output … has both input_alias and query` / `needs input_alias or query`).
+
+**`name`** (optional; letters, digits, `_`, starting with a letter; unique in the report). It is what an email
+template's `attach_outputs` list refers to (§8.4). An output without a name is attached only by a template that
+attaches everything (`attach_outputs: true`).
+
+**`skip_if_empty`** (default `false`): when the output has **no rows**, nothing is written — no file, no
+`RptOutput` row, nothing attached to the email (a log line says so). Use it for exception files ("unmatched
+records") that should only exist when there is something to show.
+
 ### 8.4 Email
-`to_list` must be non-empty (an empty list means no email is sent); optional `cc_list`, `subject_template`, `body_template`, `from_address`, `encrypted`.
+`to_list` must be non-empty (an empty list means no email is sent); optional `cc_list`, `subject_template`, `body_template`, `from_address`, `encrypted`, `attach_outputs`.
 Tokens: `{reportName}` `{reportSubprocess}` `{periodId}` `{periodStart}` `{periodEnd}` `{runDate}`.
 GCS outputs are attached. The attachment is found by the name stem `reportName_periodId` in the output
 folder, newest match wins, so an extra prefix on the stored file name is tolerated.
@@ -418,8 +429,20 @@ the other validations still run.
 | `{"and": [c1, c2, …]}`, `{"or": [c1, c2, …]}`, `{"not": c}` | combine any of the above, nested as deep as you like |
 
 If no rule matches, the report's normal `email` block is used (no `email` block = no email). Each rule names a
-template from `email_templates`; a template has the same fields as `email` plus `attach_outputs`
-(default `true`; `false` sends the email without the files).
+template from `email_templates`; a template has the same fields as `email`.
+
+**`attach_outputs`** (on the `email` block and on every template) chooses which written files go in the email:
+
+| Value | Attached |
+|---|---|
+| `true` (default) | every file that was written |
+| `false` | none |
+| `["matched", "unmatched_db"]` | only the outputs with those `name`s (an output that was skipped as empty is simply not there) |
+| `[]` | none |
+
+A name that is not an output's `name` fails the config load (`…attach_outputs names unknown output '…'`); any
+other value type fails it too. Which template applies is still decided by `email_rules`, so "attach the matched
+file on a clean day, all the exception files on a bad day" is two templates with two lists.
 
 **Email tokens** (subject and body, in addition to the usual ones): `{<name>.actual}`, `{<name>.expected}`,
 `{<name>.status}` (`PASS`/`FAIL`/`ERROR`), `{<name>.message}`; `{validation.status}` (`ALL_PASS` or
@@ -437,11 +460,13 @@ loads it through the real parser, so it stays valid). How it is built:
   `MATCHED`, `FILE_ONLY` (in the file, missing in the DB) or `DB_ONLY` (in the DB, missing in the file). The file side
   joins its three lookups with **`LEFT JOIN`**, so a row whose lookup fails stays in the result as `FILE_ONLY`
   (with `lookup_ok = FALSE`) instead of silently disappearing.
-- Steps 4–6 filter `recon` into `matchedRows`, `unmatchedFile`, `unmatchedDb`; each is an output
-  (`skip_if_empty` on the two unmatched ones), so an exception file exists only when there are exceptions.
+- The three outputs (`matched`, `unmatched_file`, `unmatched_db`) each carry their **own `query`** that filters
+  `recon` by `recon_status`, so no extra transform steps or tables are needed; `skip_if_empty` is on the two
+  unmatched ones, so an exception file exists only when there are exceptions.
 - Five validations feed one `{validation.table}`: matched > 0 and no duplicate match keys (`FAIL`); no unmatched DB
-  rows, no unmatched file rows, no lookup failures (`WARN`). `email_rules`: `ALL_PASS` → `ok` (no attachments),
-  otherwise → `break` (the exception files that exist are attached).
+  rows, no unmatched file rows, no lookup failures (`WARN`), each counting `recon_status` rows in `{recon}`.
+  `email_rules`: `ALL_PASS` → `ok` (`"attach_outputs": ["matched"]`: the matched file only), otherwise → `break`
+  (`["matched", "unmatched_file", "unmatched_db"]`: the matched file plus whichever exception files exist).
 - `run_details` is `DAILY` with `dayLag: "WD-1"` (report for the previous business day); `date_params` give the
   `{reportingDate}` and `{processingDate}` shown in the email.
 Replace the placeholders before use: `gs://your-bucket/...`, the e-mail addresses, the `calendarKey`, the
@@ -524,6 +549,8 @@ Surfaces as `DataSourceDownloadException(INVALID_INPUT)` / `PipelineException(CO
 | `bq_settings.storage_options.page_size '…' is not a whole number` | | use 1–1000 |
 | `Unknown sink_type 'X' … expected GCS, BQ, or API` | report output | fix |
 | `validation '…' …` / `email rule '…' …` / `email_templates.… needs a non-empty to_list` / `Unknown 'when' …` | invalid `validations`, `email_rules` or `email_templates` (§8.6 lists what is checked) | fix the named entry |
+| `output … has both input_alias and query` / `output … needs input_alias or query` / `output name '…' must be …` / `duplicate output name '…'` | invalid `outputs` entry (§8.3) | give each output exactly one of `input_alias`/`query`; names unique, letters/digits/`_` |
+| `…attach_outputs names unknown output '…'` / `…attach_outputs must be true, false or a list of output names` | an email's `attach_outputs` (§8.4) | list only existing output `name`s |
 | `bnc.variance_allowed '…' is not a number` (or negative), or an unknown `bnc` type | strict parsing | fix the `bnc` object |
 | `--datasourceName is required for DATA_SOURCE_DOWNLOAD` / `--reportName is required for PIPELINE` | missing flag | pass it |
 

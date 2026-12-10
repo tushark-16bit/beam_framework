@@ -172,12 +172,33 @@ final class ReportValidationParser {
                 t.hasNonNull("body_template") ? t.get("body_template").asText() : null,
                 t.hasNonNull("from_address") ? t.get("from_address").asText() : null,
                 t.path("encrypted").asBoolean(false),
-                t.path("attach_outputs").asBoolean(true)));
+                attachAll(t.path("attach_outputs")), attachNames(t.path("attach_outputs"), e.getKey())));
         });
         return out;
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /** {@code attach_outputs}: true/false (default true) or a list of output names. */
+    static boolean attachAll(JsonNode n) {
+        return n.isMissingNode() || n.isNull() || n.isArray() || n.asBoolean(true);
+    }
+
+    /** The output names when {@code attach_outputs} is a list, else null; any other type is rejected. */
+    static List<String> attachNames(JsonNode n, String where) {
+        if (n.isMissingNode() || n.isNull() || n.isBoolean()) return null;
+        if (!n.isArray()) {
+            throw new IllegalArgumentException(where + ".attach_outputs must be true, false or a list of output names");
+        }
+        List<String> out = new ArrayList<>();
+        for (JsonNode x : n) {
+            if (!x.isTextual() || x.asText().isBlank()) {
+                throw new IllegalArgumentException(where + ".attach_outputs must list output names as text");
+            }
+            out.add(x.asText());
+        }
+        return out;
+    }
 
     private static List<String> list(JsonNode n) {
         List<String> out = new ArrayList<>();

@@ -163,6 +163,7 @@ public final class ReportConfig implements Serializable {
         this.emailTemplates     = emailTemplates != null
                                   ? Collections.unmodifiableMap(new LinkedHashMap<>(emailTemplates)) : Map.of();
         checkValidationWiring();
+        checkOutputNames();
     }
 
     /** Fails the config load if validations, rules and templates do not line up. */
@@ -188,6 +189,28 @@ public final class ReportConfig implements Serializable {
                     + "' uses unknown template '" + rule.template + "' (defined: " + emailTemplates.keySet() + ")");
             }
         }
+    }
+
+    /** Output names are unique, and every {@code attach_outputs} name list refers to a defined output. */
+    private void checkOutputNames() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (ReportOutputConfig o : outputConfigs) {
+            if (o.name != null && !names.add(o.name)) {
+                throw new IllegalArgumentException("duplicate output name '" + o.name + "' in report " + reportName);
+            }
+        }
+        java.util.Map<String, ReportEmailConfig> all = new LinkedHashMap<>();
+        if (emailConfig != null) all.put("email", emailConfig);
+        emailTemplates.forEach((k, v) -> all.put("email_templates." + k, v));
+        all.forEach((where, email) -> {
+            if (email.attachOutputNames == null) return;
+            for (String n : email.attachOutputNames) {
+                if (!names.contains(n)) {
+                    throw new IllegalArgumentException(where + ".attach_outputs names unknown output '" + n
+                        + "' (named outputs: " + names + ")");
+                }
+            }
+        });
     }
 
     public boolean hasPreprocessing()   { return !preprocessingSteps.isEmpty(); }

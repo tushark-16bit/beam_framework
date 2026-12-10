@@ -35,8 +35,13 @@ public final class ReportEmailConfig implements Serializable {
     public final String fromAddress;
     /** Whether this email should be sent encrypted, from {@code encrypted} (default {@code false}). */
     public final boolean encrypted;
-    /** Whether the report's GCS outputs are attached. Default true. */
+    /** Whether the report's GCS outputs are attached. Default true. With a name list, true when it is non-empty. */
     public final boolean attachOutputs;
+    /**
+     * {@code attach_outputs} given as a list of output names: only those outputs are attached.
+     * Null when {@code attach_outputs} was a plain true/false.
+     */
+    public final List<String> attachOutputNames;
 
     public ReportEmailConfig(List<String> toList, List<String> ccList,
                              String subjectTemplate, String bodyTemplate,
@@ -47,6 +52,13 @@ public final class ReportEmailConfig implements Serializable {
     public ReportEmailConfig(List<String> toList, List<String> ccList,
                              String subjectTemplate, String bodyTemplate,
                              String fromAddress, boolean encrypted, boolean attachOutputs) {
+        this(toList, ccList, subjectTemplate, bodyTemplate, fromAddress, encrypted, attachOutputs, null);
+    }
+
+    public ReportEmailConfig(List<String> toList, List<String> ccList,
+                             String subjectTemplate, String bodyTemplate,
+                             String fromAddress, boolean encrypted, boolean attachOutputs,
+                             List<String> attachOutputNames) {
         this.toList          = Collections.unmodifiableList(toList);
         this.ccList          = ccList != null ? Collections.unmodifiableList(ccList)
                                               : Collections.emptyList();
@@ -54,6 +66,16 @@ public final class ReportEmailConfig implements Serializable {
         this.bodyTemplate    = bodyTemplate    != null ? bodyTemplate    : "";
         this.fromAddress     = fromAddress;
         this.encrypted       = encrypted;
-        this.attachOutputs   = attachOutputs;
+        this.attachOutputNames = attachOutputNames != null
+                                 ? Collections.unmodifiableList(attachOutputNames) : null;
+        this.attachOutputs   = this.attachOutputNames != null ? !this.attachOutputNames.isEmpty() : attachOutputs;
+    }
+
+    /** Whether the output with this name (may be null = unnamed) goes in this email. */
+    public boolean attaches(String outputName) {
+        if (attachOutputNames != null) {
+            return outputName != null && attachOutputNames.contains(outputName);
+        }
+        return attachOutputs;
     }
 }

@@ -71,6 +71,10 @@ public final class ReportOutputConfig implements Serializable {
     public final String  apiAuthSecretId;
     /** Additional headers as a JSON map: {@code {"X-Key":"value"}}. */
     public final String  apiHeadersJson;
+    /** Optional {@code name}: what an email template's {@code attach_outputs} list refers to. Unique within a report. */
+    public final String  name;
+    /** Optional {@code query}: SQL run to produce this output's rows (instead of reading {@link #inputAlias}). */
+    public final String  query;
     /** {@code skip_if_empty}: write nothing (no file, no RptOutput row, no attachment) when the input alias has no rows. */
     public final boolean skipIfEmpty;
 
@@ -91,9 +95,38 @@ public final class ReportOutputConfig implements Serializable {
                               String apiEndpoint, String apiMethod,
                               String apiAuthSecretId, String apiHeadersJson,
                               boolean skipIfEmpty) {
+        this(null, null, outputOrder, inputAlias, sinkType, outputFormat, gcsPath, filePrefix, fileSuffix,
+             includeHeader, bqSinkTable, apiEndpoint, apiMethod, apiAuthSecretId, apiHeadersJson, skipIfEmpty);
+    }
+
+    /**
+     * @param name  optional output name (letters, digits, {@code _}); referenced by an email template's {@code attach_outputs}
+     * @param query optional SQL producing the output's rows; give exactly one of {@code query} and {@code inputAlias}
+     */
+    public ReportOutputConfig(String name, String query,
+                              int outputOrder, String inputAlias, ReportOutputSinkType sinkType,
+                              String outputFormat, String gcsPath, String filePrefix,
+                              String fileSuffix, boolean includeHeader,
+                              String bqSinkTable,
+                              String apiEndpoint, String apiMethod,
+                              String apiAuthSecretId, String apiHeadersJson,
+                              boolean skipIfEmpty) {
+        boolean hasAlias = inputAlias != null && !inputAlias.isBlank();
+        boolean hasQuery = query != null && !query.isBlank();
+        String label = name != null ? "'" + name + "'" : "#" + outputOrder;
+        if (hasAlias == hasQuery) {
+            throw new IllegalArgumentException("output " + label + (hasAlias
+                ? " has both input_alias and query — give one" : " needs input_alias or query"));
+        }
+        if (name != null && !name.matches("[A-Za-z][A-Za-z0-9_]*")) {
+            throw new IllegalArgumentException("output name '" + name
+                + "' must be letters, digits and underscores, starting with a letter");
+        }
+        this.name           = name;
+        this.query          = hasQuery ? query : null;
         this.skipIfEmpty    = skipIfEmpty;
         this.outputOrder    = outputOrder;
-        this.inputAlias     = inputAlias;
+        this.inputAlias     = hasAlias ? inputAlias : null;
         this.sinkType       = sinkType != null ? sinkType : ReportOutputSinkType.GCS;
         this.outputFormat   = outputFormat;
         this.gcsPath        = gcsPath;

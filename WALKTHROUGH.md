@@ -337,7 +337,7 @@ sequenceDiagram
         Note over RPF,EmailUtil: Phase 8 — Email (optional; skipped with a warning if no EmailSendUtility is available)
         RPF->>RPF: selectEmail — first matching email_rules template, else the default email block
         opt an email was selected and emailUtility != null
-            loop each exported GCS file (only if the template's attach_outputs is true; outputs with skip_if_empty and no rows were never exported)
+            loop each exported GCS file the template attaches (attach_outputs true, or its list of output names; outputs with skip_if_empty and no rows were never exported)
                 RPF->>EmailUtil: FetchFileFromGcs(gcsUri)
                 EmailUtil->>GCS: read object
                 GCS-->>EmailUtil: bytes

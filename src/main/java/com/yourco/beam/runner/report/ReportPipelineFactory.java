@@ -390,9 +390,8 @@ public final class ReportPipelineFactory {
             currentReason = ReportProcessingException.Reason.EMAIL_FAILURE;
             ReportEmailConfig emailToSend = selectEmail(config, validationResults);
             if (emailToSend != null) {
-                List<ExportedFile> attachments = !emailToSend.attachOutputs ? List.<ExportedFile>of()
-                    : outputResults.stream()
-                        .filter(ReportOutputSinkRouter.OutputResult::hasAttachment)
+                List<ExportedFile> attachments = attachable(outputResults, emailToSend)
+                        .stream()
                         .map(r -> new ExportedFile(r.destination(), r.fileName(), r.contentType(),
                             config.reportName + "_" + dates.periodId))
                         .toList();
@@ -547,13 +546,37 @@ public final class ReportPipelineFactory {
         }
     }
 
+    /** The written files this email attaches: all, none, or only the outputs its {@code attach_outputs} names. */
+    static List<ReportOutputSinkRouter.OutputResult> attachable(
+            List<ReportOutputSinkRouter.OutputResult> results, ReportEmailConfig email) {
+        return results.stream()
+            .filter(ReportOutputSinkRouter.OutputResult::hasAttachment)
+            .filter(r -> email.attaches(r.outputName()))
+            .toList();
+    }
+
     private List<ReportOutputSinkRouter.OutputResult> exportOutputs(
             ReportConfig config, FrameworkOptions options, RunDates dates,
             Map<String, String> aliasRegistry) {
         List<ReportOutputSinkRouter.OutputResult> result = new ArrayList<>();
 
         for (ReportOutputConfig output : config.outputConfigs) {
-            String sourceTable = aliasRegistry.get(output.inputAlias);
+            String outputLabel = output.name != null ? output.name : "output" + output.outputOrder;
+            String queryTable = null;   // temp table of an output that carries its own query
+            String sourceTable;
+            if (output.query != null) {
+                // The output's own query: alias tokens, then standard / date_params / custom tokens
+                // (date_params scope = the output's name), run into a temp table to export from.
+                String sql = resolveAliasTokens(output.query, aliasRegistry);
+                sql = QueryParameterResolver.resolve(sql, Map.of(), options, dates,
+                                                     config.dateParams, outputLabel);
+                queryTable = options.getProject() + "." + options.getCheckpointBqDataset()
+                    + ".tmp_" + config.reportName + "_" + outputLabel;
+                bqJobService.runQueryToTable(sql, queryTable);
+                sourceTable = queryTable;
+            } else {
+                sourceTable = aliasRegistry.get(output.inputAlias);
+            }
             if (sourceTable == null) {
                 throw new IllegalArgumentException(
                     "Output alias '" + output.inputAlias + "' not found in alias registry. "
@@ -569,17 +592,20 @@ public final class ReportPipelineFactory {
             }
 
             if (output.skipIfEmpty && bqJobService.countRows(sourceTable) == 0) {
-                LOG.info("Output {} skipped: alias '{}' has no rows (skip_if_empty)",
-                         output.outputOrder, output.inputAlias);
+                LOG.info("Output {} skipped: {} has no rows (skip_if_empty)", output.outputOrder,
+                         output.query != null ? "its query" : "alias '" + output.inputAlias + "'");
+                if (queryTable != null) bqJobService.dropTableIfExists(queryTable);
                 continue;
             }
 
             LOG.info("Output {}: sinkType={} alias='{}' source={}",
-                     output.outputOrder, output.sinkType, output.inputAlias, sourceTable);
+                     output.outputOrder, output.sinkType,
+                     output.query != null ? "(query of " + outputLabel + ")" : output.inputAlias, sourceTable);
 
             ReportOutputSinkRouter.OutputResult outputResult =
-                sinkRouter.route(output, sourceTable, config, options, dates);
+                sinkRouter.route(output, sourceTable, config, options, dates).withOutputName(output.name);
             result.add(outputResult);
+            if (queryTable != null) bqJobService.dropTableIfExists(queryTable);   // best-effort temp cleanup
 
             LOG.info("Output {} done → {}", output.outputOrder, outputResult.destination());
         }

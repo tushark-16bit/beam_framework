@@ -258,18 +258,18 @@ model/schedule/RunDates.java                   The dates one eligible source/rep
                                        calculated, never required on the CLI for a scheduled item — DaRefer/RptRefer per_id.
 
 -- REPORT_PROCESSING models --
-model/report/ReportConfig.java               Full report config assembled from parameter_store nested JSON blob (incl. validations / emailRules / emailTemplates; the constructor fails the load when rules name an unknown validation or template, rules exist without validations, or validation names repeat). periodId is int (the
+model/report/ReportConfig.java               Full report config assembled from parameter_store nested JSON blob (incl. validations / emailRules / emailTemplates; the constructor fails the load when rules name an unknown validation or template, rules exist without validations, validation names repeat, output names repeat, or an email's attach_outputs list names an unknown output). periodId is int (the
                                        --periodId it was fetched with; ReportPipelineFactory uses RunDates.periodId instead).
                                        runScheduleConfig from the optional "run_details" object (RunScheduleConfig.none() if absent).
 model/report/ReportDataPlan.java             Serializable per-data-source plan of which source periods a report must find COMPLETED (validate) and which it reads (stage): none recorded → the report's own period; finer data source (D7) → every source period inside the report period; lookback → validate the whole range, stage only the report's own period. Built in the driver JVM by ReportPipelineFactory.resolveDataPlan() and carried to the worker in ReportRunDoFn.
 model/report/ReportDatasourceRef.java        Required DS for a report + transform alias. Optional lookbackFrom/lookbackTo (config keys lookback_from/lookback_to, 0 or negative, from >= to; both or neither): the report fails unless every period from the report's own period (0) back to lookbackTo is COMPLETED, stepped in the data source's own frequency. hasLookback().
 model/report/ReportPreprocessingStep.java    Pre-run step: BQ_QUERY or API_ENRICHMENT.
 model/report/ReportTransformStep.java        One BQ query in the chain: inputAlias → outputAlias.
-model/report/ReportOutputConfig.java         File output: CSV/JSON, GCS path, prefix, suffix. skipIfEmpty (`skip_if_empty`): write nothing (no file, no RptOutput row, no attachment) when the input alias has no rows.
+model/report/ReportOutputConfig.java         File output: CSV/JSON, GCS path, prefix, suffix. Rows come from exactly one of inputAlias (an earlier step's / data source alias) or `query` (own SQL, run when the file is made); optional `name` (letters/digits/_, unique) that email attach_outputs lists refer to; strict at construction. skipIfEmpty (`skip_if_empty`): write nothing (no file, no RptOutput row, no attachment) when the input alias has no rows.
 model/report/ReportValidation.java           One post-report check (`validations[]`): name, query (one value), operator (= != > >= < <= BETWEEN), expected (literal | {query} | [low, high]), tolerance abs|pct (not with > <), optional pass_message/fail_message (shown in the email instead of the generated text; {actual}/{expected} allowed) and severity FAIL (default) | WARN (a failure is in the email but does not fail the report; an ERROR is always fatal). Strict at construction.
 model/report/ValidationCondition.java        Serializable condition tree over validation outcomes (`email_rules[].when`): ALWAYS, PASS/FAIL(name), ANY_FAIL/ALL_PASS/ANY_PASS/ALL_FAIL(names, empty = all), AND/OR/NOT. ERROR counts as failed. matches(Map<name,passed>).
 model/report/ReportEmailRule.java            One `email_rules[]` entry: name, `when` (ValidationCondition), template name. First match wins.
-model/email/ReportEmailConfig.java          Email: to, cc, subject/body templates with tokens, fromAddress (from_address key), encrypted (default false), attachOutputs (attach_outputs, default true). Used for the default `email` block and for every `email_templates` entry.
+model/email/ReportEmailConfig.java          Email: to, cc, subject/body templates with tokens, fromAddress (from_address key), encrypted (default false), attachOutputs (attach_outputs, default true) or attachOutputNames (attach_outputs as a list of output names: only those outputs attach; attaches(name)). Used for the default `email` block and for every `email_templates` entry.
 model/email/EmailParams.java                Sender/recipient envelope for EmailSendUtility: fromEmailAddress, subject, toList, ccList, encryptedOrNot. Built by SetEmailParams(), passed into CreateEmailRequest().
 model/email/EmailAttachment.java            EmailSendUtility's attachment shape: fileName, content (InputStream), type (MIME string). Distinct from io/email/EmailAttachment.java (the older ReportEmailAdapter's shape) — never import both unqualified in the same file.
 model/checkpoint/ReportCheckpoint.java           RptRefer row: rptId, rptNm, perId (int), rptDs, staCd, creatTs, lstUpdtTs. sta_cd: LOADING → COMPLETED / FAILED.
@@ -554,7 +554,7 @@ report/ReportPipelineFactory.java REPORT_PROCESSING (BQ-configured): driver-JVM 
                                 rows and BEFORE staged data is cleared (a validation may read a data-source alias), runValidations()
                                 runs each validation query (+ any `expected` query) via BigQueryJobService.queryLastRow — alias, standard,
                                 date_params (scope = validation name) and custom tokens resolved — and ReportValidationEvaluator
-                                compares; a validation that cannot run is ERROR (counts as failed), the others still run. An output with skip_if_empty and no rows in its alias is skipped (exportOutputs). Email subject/body also get the report's date_params (scope `email`, QueryParameterResolver.applyDateParams). selectEmail()
+                                compares; a validation that cannot run is ERROR (counts as failed), the others still run. An output with its own `query` is resolved (aliases, standard/date_params/custom tokens), run into a temp table, exported, and the temp table dropped (exportOutputs); an output with skip_if_empty and no rows is skipped. attachable() picks the written files an email attaches (true / false / its attach_outputs name list). Email subject/body also get the report's date_params (scope `email`, QueryParameterResolver.applyDateParams). selectEmail()
                                 then picks the first matching `email_rules` template, else the default `email` block (none = no email);
                                 the template's attach_outputs decides whether files are attached; validation tokens fill the subject/body.
                                 After the email is sent, any fatal validation (ERROR, or a FAIL that is not severity WARN) throws ReportProcessingException(VALIDATION_FAILURE)
@@ -1085,9 +1085,11 @@ to `BigQuerySourceTransform`'s own name-only preview-query fallback.
                     "output_alias": "summary",
                     "query_template": "SELECT ... FROM {raw_trades}",
                     "output_bq_table": "project.dataset.table", "query_params_json": {}}],
-  "outputs":      [{"output_order": 1, "input_alias": "summary", "sink_type": "GCS",
+  "outputs":      [{"output_order": 1, "name": "summary_file", "input_alias": "summary", "sink_type": "GCS",
                     "output_format": "CSV", "gcs_path": "gs://bucket/reports/",
-                    "file_prefix": "", "file_suffix": ".csv", "include_header": true}],
+                    "file_prefix": "", "file_suffix": "", "include_header": true},
+                   {"output_order": 2, "name": "big_rows", "query": "SELECT * FROM {summary} WHERE total > 1000",
+                    "sink_type": "GCS", "output_format": "CSV", "gcs_path": "gs://bucket/reports/", "skip_if_empty": true}],
   "email":        {"to_list": ["analyst@example.com"], "cc_list": [],
                    "subject_template": "Report {periodId}", "body_template": "Attached.",
                    "from_address": "pipeline-alerts@example.com", "encrypted": false},
@@ -1097,7 +1099,7 @@ to `BigQuerySourceTransform`'s own name-only preview-query fallback.
                     "pass_message": "Total reconciles", "fail_message": "Total {actual} is below {expected}", "severity": "WARN"}],
   "email_rules":  [{"name": "brk", "when": {"fail": "total_ok"}, "template": "break"}, {"when": "DEFAULT", "template": "ok"}],
   "email_templates": {"break": {"to_list": ["ops@example.com"], "subject_template": "BREAK {total_ok.actual} vs {total_ok.expected}", "body_template": "{validation.summary}"},
-                      "ok":    {"to_list": ["ops@example.com"], "subject_template": "OK {periodId}", "attach_outputs": false}},
+                      "ok":    {"to_list": ["ops@example.com"], "subject_template": "OK {periodId}", "attach_outputs": ["summary_file"]}},
   "date_params":  [{"token": "{periodLabel}", "source": "PERIOD_END", "format": "MMM-yy", "apply_to": ["aggregate"]}],
   "run_details":  {"frequency": "MONTHLY", "freqDtl": "WD+3", "maxFreqRunDay": "WD+5",
                    "dayLag": "", "calendarKey": "Calendar_EPS"}
